@@ -1,4 +1,11 @@
 import { browserApi } from "./browser-api";
+import {
+  DEFAULT_LOCATION_ID,
+  findLocation,
+  isLocationId,
+  locationCoordinates,
+  selectLocationTemperature
+} from "./hk-locations";
 import { hkoPageUrl } from "./hko-links";
 import { fetchHko } from "./hko-request";
 import {
@@ -8,10 +15,19 @@ import {
   hkoWarningInfoSchema,
   type HkoCurrent,
   type HkoForecast,
+  type HkoValue,
   type HkoWarnsum,
   type HkoWarningInfo
 } from "./hko-schemas";
 import { weatherIconAssetPath } from "./local-weather-assets";
+import {
+  continuesAlertedSpell,
+  formatRainNowcastSummary,
+  parseRainNowcastCsv,
+  RAIN_NOWCAST_URL,
+  rainNowcastDownloadIsFresh,
+  shouldNotifyRainNowcast
+} from "./rain-nowcast";
 import {
   cacheSliceIsFresh,
   createEmptyWeatherData,
@@ -24,7 +40,9 @@ import type {
   ForecastDay,
   Language,
   NotificationWarningCategory,
+  RainNowcast,
   Settings,
+  StationReading,
   TropicalCyclone,
   WarningInfo,
   WarningType,
@@ -36,6 +54,9 @@ import type {
 
 const FORECAST_TTL_MS = 120 * 60_000;
 const TROPICAL_CYCLONE_TTL_MS = 60 * 60_000;
+/** HKO reruns the nowcast about every 12 minutes; the file is ~2.7 MB, so reuse it until then. */
+const RAIN_NOWCAST_TTL_MS = 10 * 60_000;
+const RAIN_NOWCAST_TIMEOUT_MS = 20_000;
 const sliceRefreshGenerations: Record<WeatherSliceName, number> = {
   current: 0,
   forecast: 0,
@@ -93,6 +114,8 @@ export const DEFAULT_SETTINGS: Settings = {
   notifyWarningCategories: ALL_NOTIFICATION_WARNING_CATEGORIES,
   badgeWarningCategories: DEFAULT_BADGE_WARNING_CATEGORIES,
   badgeMode: "auto",
+  location: DEFAULT_LOCATION_ID,
+  notifyRainNowcast: false,
   currentRefreshMinutes: 15,
   warningCheckMinutes: 5
 };
@@ -186,6 +209,11 @@ function normalizeSettings(settings: Partial<Settings> | undefined): Settings {
       settings?.badgeMode === "off"
         ? settings.badgeMode
         : DEFAULT_SETTINGS.badgeMode,
+    location: isLocationId(settings?.location) ? settings.location : DEFAULT_SETTINGS.location,
+    notifyRainNowcast: booleanSetting(
+      settings?.notifyRainNowcast,
+      DEFAULT_SETTINGS.notifyRainNowcast
+    ),
     currentRefreshMinutes: refreshInterval(
       settings?.currentRefreshMinutes,
       10,
@@ -471,6 +499,91 @@ export async function refreshTropicalCyclones(
   }
 }
 
+/**
+ * Loads the half-hourly rain nowcast for the selected location, unless this location's last
+ * download is under ten minutes old. It is best effort and kept apart from the weather slices:
+ * a failure keeps the previous cache untouched and never marks the weather data as stale.
+ */
+export async function refreshRainNowcast(
+  settings: Settings | null = null,
+  options: RefreshWeatherOptions = {}
+): Promise<WeatherData | null> {
+  const activeSettings = settings ?? (await getSettings());
+  const cached = await getCachedWeather();
+  const matchingCache = cached?.language === activeSettings.language ? cached : null;
+  if (
+    !options.force &&
+    rainNowcastDownloadIsFresh(
+      matchingCache?.rainNowcast,
+      activeSettings.location,
+      options.now ?? Date.now(),
+      RAIN_NOWCAST_TTL_MS
+    )
+  ) {
+    return matchingCache;
+  }
+
+  const { latitude, longitude } = locationCoordinates(activeSettings.location);
+  let parsed: ReturnType<typeof parseRainNowcastCsv> = null;
+  try {
+    parsed = parseRainNowcastCsv(
+      await fetchHko(RAIN_NOWCAST_URL, {
+        readResponse: (response) => response.text(),
+        timeoutMs: RAIN_NOWCAST_TIMEOUT_MS
+      }),
+      latitude,
+      longitude
+    );
+  } catch {
+    // Best effort: keep showing the last nowcast, if any.
+  }
+
+  // The 2.7 MB download can outlast a settings change; never store or announce a stale result.
+  const latestSettings = await getSettings();
+  if (
+    !parsed ||
+    latestSettings.language !== activeSettings.language ||
+    latestSettings.location !== activeSettings.location
+  ) {
+    return getCachedWeather();
+  }
+
+  const now = Date.now();
+  const nowcast: RainNowcast = {
+    locationId: activeSettings.location,
+    updatedAt: parsed.updatedAt,
+    fetchedAt: new Date(now).toISOString(),
+    steps: parsed.steps
+  };
+  let written = false;
+  let sendAlert = false;
+  const { next } = await updateWeatherCache((current) => {
+    if (current && current.language !== activeSettings.language) return current;
+    const previous = current?.rainNowcast;
+    // Overlapping downloads can finish out of order; keep the newer HKO run.
+    if (previous?.locationId === nowcast.locationId && previous.updatedAt > nowcast.updatedAt) {
+      return current ?? createEmptyWeatherData(activeSettings.language);
+    }
+    written = true;
+    sendAlert = latestSettings.notifyRainNowcast && shouldNotifyRainNowcast(previous, nowcast, now);
+    return {
+      ...(current ?? createEmptyWeatherData(activeSettings.language)),
+      rainNowcast: {
+        ...nowcast,
+        alerted: sendAlert || continuesAlertedSpell(previous, nowcast, now)
+      }
+    };
+  });
+  if (written && sendAlert) {
+    const copy = notificationCopy(latestSettings.language);
+    const place =
+      findLocation(latestSettings.location)?.name[latestSettings.language] ?? copy.defaultRainArea;
+    const summary = formatRainNowcastSummary(nowcast, latestSettings.language, now);
+    await notify(copy.rainNowcastTitle, `${place}${copy.rainAreaSeparator}${summary}`);
+  }
+  return next;
+}
+
 export async function updateBadge(
   data: WeatherData | null = null,
   settings: Settings | null = null
@@ -497,7 +610,12 @@ export async function updateBadge(
     ? formatWarningBadgeForLanguage(highestWarning, weather.language)
     : "";
   const warningColorBadge = highestWarning?.badge ?? "";
-  const temperatureBadge = formatTemperatureBadge(weather.current.temperature);
+  const temperature = selectLocationTemperature(
+    weather.current,
+    activeSettings.location,
+    weather.language
+  );
+  const temperatureBadge = formatTemperatureBadge(temperature.value);
 
   const text = formatActionBadgeText(activeSettings.badgeMode, warningBadge, temperatureBadge);
 
@@ -509,7 +627,13 @@ export async function updateBadge(
     color: badgeTextColor(warningColorBadge)
   });
   await browserApi.action.setTitle({
-    title: formatActionTitle(weather, warningBadge, temperatureBadge, highestWarning?.name ?? "")
+    title: formatActionTitle(
+      weather.language,
+      temperature.locationName,
+      temperatureBadge,
+      warningBadge,
+      highestWarning?.name ?? ""
+    )
   });
 }
 
@@ -668,12 +792,13 @@ function normalizeCurrentWeather(
 
   return {
     temperature: firstNumber(current.temperature?.data, "value"),
+    temperatures: stationReadings(current.temperature?.data),
     humidity: firstNumber(current.humidity?.data, "value"),
     uvIndex,
     uvDesc: latestUv
       ? uvIndexDescription(latestUv.value, settings.language)
       : (rhrreadUv?.desc ?? ""),
-    rainfall: firstNumber(current.rainfall?.data, "max"),
+    rainfall: maxNumber(current.rainfall?.data, "max"),
     icon: current.icon?.[0] ?? null,
     tips: asStringArray(current.specialWxTips),
     warningMessages: asStringArray(current.warningMessage),
@@ -1555,6 +1680,24 @@ function firstNumber<T extends string>(
   return match?.[key] ?? null;
 }
 
+function maxNumber<T extends string>(
+  items: Array<Partial<Record<T, number>>> | undefined,
+  key: T
+): number | null {
+  const values = asArray(items)
+    .map((item) => item[key])
+    .filter((value): value is number => typeof value === "number");
+  return values.length ? Math.max(...values) : null;
+}
+
+function stationReadings(items: HkoValue[] | undefined): StationReading[] {
+  return asArray(items).flatMap((item) =>
+    typeof item.place === "string" && typeof item.value === "number"
+      ? [{ place: item.place, value: item.value }]
+      : []
+  );
+}
+
 function asArray<T>(value: T[] | null | undefined): T[] {
   if (Array.isArray(value)) return value;
   return [];
@@ -1571,6 +1714,9 @@ function text(en: string, tc: string, language: Language): string {
 }
 
 function notificationCopy(language: Language): {
+  defaultRainArea: string;
+  rainAreaSeparator: string;
+  rainNowcastTitle: string;
   testMessage: string;
   testTitle: string;
   warningCancelledTitle: string;
@@ -1580,6 +1726,9 @@ function notificationCopy(language: Language): {
 } {
   if (language === "en") {
     return {
+      defaultRainArea: "Near the Observatory",
+      rainAreaSeparator: ": ",
+      rainNowcastTitle: "Rain alert",
       testTitle: "Weather notification test",
       testMessage:
         "Notifications are working. Real alerts are only sent when warning status changes.",
@@ -1592,6 +1741,9 @@ function notificationCopy(language: Language): {
 
   if (language === "sc") {
     return {
+      defaultRainArea: "香港天文台一带",
+      rainAreaSeparator: "：",
+      rainNowcastTitle: "降雨提示",
       testTitle: "天气通知测试",
       testMessage: "通知功能正常。真正提示只会在天气警告状态有变化时发出。",
       warningCancelledTitle: "天气警告取消",
@@ -1602,6 +1754,9 @@ function notificationCopy(language: Language): {
   }
 
   return {
+    defaultRainArea: "香港天文台一帶",
+    rainAreaSeparator: "：",
+    rainNowcastTitle: "降雨提示",
     testTitle: "天氣通知測試",
     testMessage: "通知功能正常。真正提示只會在天氣警告狀態有變化時發出。",
     warningCancelledTitle: "天氣警告取消",
@@ -1624,16 +1779,19 @@ function formatTemperatureBadge(value: number | null): string {
 }
 
 function formatActionTitle(
-  weather: WeatherData,
-  warningBadge: string,
+  language: Language,
+  locationName: string | null,
   temperatureBadge: string,
+  warningBadge: string,
   warningName: string
 ): string {
-  const temperatureLabel = text("Temperature", "現時氣溫", weather.language);
-  const warningLabel = text("Warning", "警告", weather.language);
+  const temperatureLabel = locationName
+    ? `${locationName} ${{ tc: "氣溫", sc: "气温", en: "temperature" }[language]}`
+    : text("Temperature", "現時氣溫", language);
+  const warningLabel = text("Warning", "警告", language);
   const parts = [
     "香港天氣預報",
-    weather.current.temperature != null ? `${temperatureLabel} ${temperatureBadge}` : "",
+    temperatureBadge ? `${temperatureLabel} ${temperatureBadge}` : "",
     warningBadge && warningName ? `${warningLabel} ${warningName}` : ""
   ].filter(Boolean);
 

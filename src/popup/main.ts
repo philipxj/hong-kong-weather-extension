@@ -31,11 +31,14 @@ import { loadImageryProgressively } from "./imagery-loader";
 import { selectImagerySnapshots } from "./imagery-snapshots";
 import { sidePanelFullTitle, sidePanelTabTitle } from "./imagery-tabs";
 import { compactRadarRangeLabel } from "./radar-range-label";
+import { currentTemperatureLabel, rainNowcastView, type RainNowcastView } from "./location-reading";
+import { DEFAULT_LOCATION_ID, selectLocationTemperature } from "../shared/hk-locations";
 
 type WarningSignalClass = WeatherWarning["type"];
 type SidePanelType = ImageryType | "typhoon";
 
 type RefreshWeatherResponse = { ok: true; data: WeatherData } | { ok: false; error: string };
+type RefreshRainNowcastResponse = { ok: true; data: WeatherData | null } | { ok: false };
 
 interface PopupState {
   data: WeatherData | null;
@@ -95,7 +98,6 @@ const COPY: Record<
   Language,
   {
     cacheNote: string;
-    currentTemp: string;
     collapseImagery: string;
     expandImagery: string;
     fallbackWeather: string;
@@ -130,7 +132,6 @@ const COPY: Record<
   tc: {
     cacheNote: "快取資料",
     collapseImagery: "縮小",
-    currentTemp: "現時氣溫",
     expandImagery: "放大",
     fallbackWeather: "香港天氣",
     forecastEmpty: "沒有九天天氣預報資料。",
@@ -163,7 +164,6 @@ const COPY: Record<
   sc: {
     cacheNote: "快取资料",
     collapseImagery: "缩小",
-    currentTemp: "现时气温",
     expandImagery: "放大",
     fallbackWeather: "香港天气",
     forecastEmpty: "没有九天天气预报资料。",
@@ -196,7 +196,6 @@ const COPY: Record<
   en: {
     cacheNote: "Cached data",
     collapseImagery: "Collapse",
-    currentTemp: "Temperature",
     expandImagery: "Expand",
     fallbackWeather: "Hong Kong Weather",
     forecastEmpty: "No forecast data available.",
@@ -245,6 +244,9 @@ const els = {
   topUvDesc: query<HTMLElement>("#top-uv-desc"),
   topSummary: query<HTMLElement>("#top-summary"),
   labelCurrentTemp: query<HTMLElement>("#label-current-temp"),
+  rainNowcast: query<HTMLElement>("#rain-nowcast"),
+  rainNowcastBars: query<HTMLElement>("#rain-nowcast-bars"),
+  rainNowcastText: query<HTMLElement>("#rain-nowcast-text"),
   labelHumidity: query<HTMLElement>("#label-humidity"),
   labelUv: query<HTMLElement>("#label-uv"),
   warningCount: query<HTMLElement>("#warning-count"),
@@ -421,6 +423,7 @@ async function load({ force = false }: { force?: boolean } = {}): Promise<void> 
 
     state.data = await refreshThroughBackground(force);
     render();
+    void loadRainNowcast(force);
   } catch (error) {
     const cached = await getCachedWeather();
     if (cached && cachedMatchesSettings(cached)) {
@@ -438,6 +441,28 @@ async function load({ force = false }: { force?: boolean } = {}): Promise<void> 
   } finally {
     setUpdating(false);
   }
+}
+
+/** The nowcast is a 2.7 MB download, so it fills in after the rest of the popup is shown. */
+async function loadRainNowcast(force: boolean): Promise<void> {
+  try {
+    const response = await browserApi.runtime.sendMessage<RefreshRainNowcastResponse>({
+      type: "refreshRainNowcast",
+      force
+    });
+    const current = state.data;
+    if (!response?.ok || !response.data || !current) return;
+    if (response.data.language !== current.language) return;
+    state.data = { ...current, rainNowcast: response.data.rainNowcast ?? null };
+    renderRainNowcastFor(state.data);
+  } catch {
+    // The rain line is optional; keep whatever is already shown.
+  }
+}
+
+function renderRainNowcastFor(data: WeatherData): void {
+  const location = state.settings?.location ?? DEFAULT_LOCATION_ID;
+  renderRainNowcast(rainNowcastView(data.rainNowcast, location, data.language, Date.now()));
 }
 
 function cachedMatchesSettings(data: WeatherData): boolean {
@@ -472,12 +497,19 @@ function render(): void {
   els.shell.dataset.weatherScene = scene;
   els.content.dataset.weatherScene = scene;
   setWeatherIcon(els.weatherIcon, data.current.icon, caption);
-  els.topTemp.textContent = formatDegree(data.current.temperature);
+  const location = state.settings?.location ?? DEFAULT_LOCATION_ID;
+  const temperature = selectLocationTemperature(data.current, location, data.language);
+  els.labelCurrentTemp.textContent = currentTemperatureLabel(
+    temperature.locationName,
+    data.language
+  );
+  els.topTemp.textContent = formatDegree(temperature.value);
   els.topHumidity.textContent = formatUnit(data.current.humidity, "%");
   els.topUvValue.textContent = String(data.current.uvIndex ?? "--");
   els.topUvDesc.textContent = data.current.uvDesc ? `(${data.current.uvDesc})` : "";
   els.topSummary.textContent = caption || data.current.forecast || localized.fallbackWeather;
 
+  renderRainNowcastFor(data);
   renderSpecialWeather(data.current.tips);
   fitWeatherTitle();
   renderTropicalCyclonePanel(data.tropicalCyclones);
@@ -485,6 +517,19 @@ function render(): void {
   renderForecast(data.forecast);
   selectSidePanel(defaultSidePanelType());
   void runImageryLoad("popup-imagery", loadImagery);
+}
+
+function renderRainNowcast(view: RainNowcastView | null): void {
+  els.rainNowcast.hidden = !view;
+  els.rainNowcastText.textContent = view?.text ?? "";
+  els.rainNowcastBars.replaceChildren(
+    ...(view?.levels ?? []).map((level) => {
+      const bar = document.createElement("span");
+      bar.className = "rain-nowcast-bar";
+      bar.dataset.level = String(level);
+      return bar;
+    })
+  );
 }
 
 function renderWarningSignals(warnings: WeatherWarning[]): void {
@@ -1245,6 +1290,8 @@ function scheduleNextHongKongTimeTick(): void {
   }
   hongKongTimeTimer = window.setTimeout(() => {
     renderHongKongTime();
+    // Rain timing is relative to now; drop elapsed half hours and runs that have gone stale.
+    if (state.data) renderRainNowcastFor(state.data);
     scheduleNextHongKongTimeTick();
   }, millisecondsUntilNextMinute(new Date()));
 }
@@ -1261,7 +1308,7 @@ function applyLanguage(language: Language): void {
   const localized = copy(language);
   document.documentElement.lang =
     language === "en" ? "en" : language === "sc" ? "zh-Hans" : "zh-Hant";
-  els.labelCurrentTemp.textContent = localized.currentTemp;
+  els.labelCurrentTemp.textContent = currentTemperatureLabel(null, language);
   els.labelHumidity.textContent = localized.humidity;
   els.labelUv.textContent = localized.uvIndex;
   els.specialWeatherTitle.textContent = localized.specialWeather;

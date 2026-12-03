@@ -9,6 +9,7 @@ import {
 } from "../shared/weather-service";
 import { optionsSaveAction } from "./save-action";
 import { browserApi } from "../shared/browser-api";
+import { DEFAULT_LOCATION_ID, HONG_KONG_LOCATIONS, isLocationId } from "../shared/hk-locations";
 import type {
   BadgeWarningCategory,
   Language,
@@ -22,9 +23,11 @@ const testNotificationRow = query<HTMLElement>("#notification-test-row");
 const testNotificationButton = query<HTMLButtonElement>("#test-notification");
 const appVersion = query<HTMLElement>("#app-version");
 
+const locationSelect = query<HTMLSelectElement>("#location", form);
+
 const settings = await getSettings();
-hydrate(settings);
 applyOptionsLanguage(settings.language);
+hydrate(settings);
 renderAppVersion();
 renderDevDebugControls();
 
@@ -58,6 +61,8 @@ function hydrate(values: Settings): void {
   query<HTMLInputElement>("#notifyCancelled", form).checked = values.notifyCancelled;
   query<HTMLInputElement>("#notifyExtended", form).checked = values.notifyExtended;
   query<HTMLInputElement>("#notifyUpdated", form).checked = values.notifyUpdated;
+  query<HTMLInputElement>("#notifyRainNowcast", form).checked = values.notifyRainNowcast;
+  locationSelect.value = values.location;
   const selectedCategories = new Set(values.notifyWarningCategories);
   for (const input of queryAll<HTMLInputElement>('input[name="notifyWarningCategories"]', form)) {
     input.checked = selectedCategories.has(input.value as NotificationWarningCategory);
@@ -84,6 +89,8 @@ function readForm(): Settings {
     notifyWarningCategories: readNotificationWarningCategories(),
     badgeWarningCategories: readBadgeWarningCategories(),
     badgeMode: query<HTMLSelectElement>("#badgeMode", form).value as Settings["badgeMode"],
+    location: isLocationId(locationSelect.value) ? locationSelect.value : DEFAULT_LOCATION_ID,
+    notifyRainNowcast: query<HTMLInputElement>("#notifyRainNowcast", form).checked,
     currentRefreshMinutes: clampNumber(
       query<HTMLInputElement>("#currentRefreshMinutes", form).value,
       10,
@@ -170,6 +177,17 @@ function applyOptionsLanguage(language: Language): void {
     if (!key) return;
     element.textContent = copy[key];
   });
+  renderLocationOptions(language);
+}
+
+function renderLocationOptions(language: Language): void {
+  const selected = locationSelect.value || DEFAULT_LOCATION_ID;
+  const defaultOption = new Option(optionsCopy(language).locationDefault, DEFAULT_LOCATION_ID);
+  const districtOptions = HONG_KONG_LOCATIONS.map(
+    (location) => new Option(location.name[language], location.id)
+  );
+  locationSelect.replaceChildren(defaultOption, ...districtOptions);
+  locationSelect.value = selected;
 }
 
 function renderAppVersion(): void {
