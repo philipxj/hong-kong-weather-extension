@@ -92,6 +92,28 @@ describe("options copy", () => {
     expect(optionsCopy("en").notificationWarningCategoryTsunami).toBe("Tsunami");
   });
 
+  test("localizes location and rain alert copy", () => {
+    expect(optionsCopy("tc").location).toBe("我的地區");
+    expect(optionsCopy("tc").locationDefault).toBe("全港（預設）");
+    expect(optionsCopy("tc").rainNowcastNotification).toBe("降雨提示");
+    expect(optionsCopy("tc").rainNowcastNotificationDescription).toContain("兩小時");
+    expect(optionsCopy("sc").location).toBe("我的地区");
+    expect(optionsCopy("sc").rainNowcastNotificationDescription).toContain("两小时");
+    expect(optionsCopy("en").location).toBe("My district");
+    expect(optionsCopy("en").locationDefault).toBe("Hong Kong (default)");
+    expect(optionsCopy("en").rainNowcastNotification).toBe("Rain alerts");
+  });
+
+  test("adds the location select and rain alert checkbox to the options form", async () => {
+    const html = await readFile(new URL("../src/options/index.html", import.meta.url), "utf8");
+    const script = await readFile(new URL("../src/options/main.ts", import.meta.url), "utf8");
+
+    expect(html).toContain('<select id="location"');
+    expect(html).toContain('id="notifyRainNowcast"');
+    expect(script).toContain("HONG_KONG_LOCATIONS");
+    expect(script).toContain("#notifyRainNowcast");
+  });
+
   test("localizes toolbar badge warning category copy", () => {
     expect(optionsCopy("tc").badgeWarningCategories).toBe("徽章警告種類");
     expect(optionsCopy("tc").badgeWarningCategoriesDescription).toContain("工具列徽章");

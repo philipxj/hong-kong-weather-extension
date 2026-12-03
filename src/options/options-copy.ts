@@ -32,6 +32,9 @@ interface OptionsCopy {
   englishDescription: string;
   githubRepository: string;
   language: string;
+  location: string;
+  locationDefault: string;
+  locationDescription: string;
   notificationChangesOnlyDescription: string;
   notificationWarningCategories: string;
   notificationWarningCategoriesDescription: string;
@@ -52,6 +55,8 @@ interface OptionsCopy {
   notifications: string;
   off: string;
   options: string;
+  rainNowcastNotification: string;
+  rainNowcastNotificationDescription: string;
   refreshIntervals: string;
   saveSettings: string;
   saved: string;
@@ -113,6 +118,10 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     englishDescription: "設定頁、popup 文字及天文台連結使用英文。",
     githubRepository: "GitHub",
     language: "語言",
+    location: "我的地區",
+    locationDefault: "全港（預設）",
+    locationDescription:
+      "現時氣溫、工具列徽章及降雨預報會改用所選地區；濕度及紫外線指數只有全港讀數。",
     notificationChangesOnlyDescription:
       "通知只會在警告狀態有變化時發出；已經生效中的警告不會每次更新都彈出。",
     notificationWarningCategories: "通知警告種類",
@@ -135,6 +144,9 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     notifications: "通知",
     off: "關閉",
     options: "設定",
+    rainNowcastNotification: "降雨提示",
+    rainNowcastNotificationDescription:
+      "天文台預測所選地區未來兩小時會下雨時通知一次。背景每 15 分鐘檢查一次，通常只下載所選地區附近約 100 KB 數據；如分段下載失敗而又可能下雨，會改為下載完整的 2.7 MB 檔案。",
     refreshIntervals: "更新間隔",
     saveSettings: "儲存設定",
     saved: "已儲存",
@@ -195,6 +207,10 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     englishDescription: "设置页、popup 文字及天文台链接使用英文。",
     githubRepository: "GitHub",
     language: "语言",
+    location: "我的地区",
+    locationDefault: "全港（默认）",
+    locationDescription:
+      "现时气温、工具栏徽章及降雨预报会改用所选地区；湿度及紫外线指数只有全港读数。",
     notificationChangesOnlyDescription:
       "通知只会在警告状态有变化时发出；已经生效中的警告不会每次更新都弹出。",
     notificationWarningCategories: "通知警告种类",
@@ -217,6 +233,9 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     notifications: "通知",
     off: "关闭",
     options: "设置",
+    rainNowcastNotification: "降雨提示",
+    rainNowcastNotificationDescription:
+      "天文台预测所选地区未来两小时会下雨时通知一次。后台每 15 分钟检查一次，通常只下载所选地区附近约 100 KB 数据；如分段下载失败而又可能下雨，会改为下载完整的 2.7 MB 文件。",
     refreshIntervals: "更新间隔",
     saveSettings: "保存设置",
     saved: "已保存",
@@ -279,6 +298,10 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     englishDescription: "Use English for settings, popup labels, and Observatory links.",
     githubRepository: "GitHub",
     language: "Language",
+    location: "My district",
+    locationDefault: "Hong Kong (default)",
+    locationDescription:
+      "Current temperature, the toolbar badge and the rain nowcast use the chosen district. Humidity and UV index are territory-wide only.",
     notificationChangesOnlyDescription:
       "Notifications are sent only when warning status changes. Existing active warnings do not notify on every refresh.",
     notificationWarningCategories: "Warning types",
@@ -301,6 +324,9 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     notifications: "Notifications",
     off: "Off",
     options: "Options",
+    rainNowcastNotification: "Rain alerts",
+    rainNowcastNotificationDescription:
+      "Notify once when the Observatory expects rain in your district within two hours. The background checks every 15 minutes, usually downloading only about 100 KB near your district; if that partial download fails while rain is likely, it falls back to the full 2.7 MB file.",
     refreshIntervals: "Refresh intervals",
     saveSettings: "Save settings",
     saved: "Saved",

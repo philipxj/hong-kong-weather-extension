@@ -78,6 +78,16 @@
                 >
               </span></label
             >
+            <label class="option-choice"
+              ><input type="checkbox" id="notifyRainNowcast" />
+              <span class="option-copy">
+                <span data-i18n="rainNowcastNotification">Rain alerts</span>
+                <small data-i18n="rainNowcastNotificationDescription"
+                  >Notify once when the Observatory expects rain in your district within two
+                  hours.</small
+                >
+              </span></label
+            >
           </div>
           <div class="notification-category-field">
             <div class="setting-copy">
@@ -168,6 +178,16 @@
         <section class="panel">
           <div class="section-title" data-i18n="display">Display</div>
           <div class="form-grid">
+            <div class="field-row">
+              <div class="setting-copy">
+                <label for="location" data-i18n="location">My district</label>
+                <small data-i18n="locationDescription"
+                  >Current temperature, the toolbar badge and the rain nowcast use the chosen
+                  district.</small
+                >
+              </div>
+              <select id="location"></select>
+            </div>
             <div class="field-row">
               <div class="setting-copy">
                 <label for="badgeMode" data-i18n="badgeMode">Badge mode</label>

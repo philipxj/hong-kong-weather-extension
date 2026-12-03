@@ -164,6 +164,66 @@ describe("weather service normalization", () => {
     }
   });
 
+  test("defaults to the territory-wide location with rain alerts off", () => {
+    expect(DEFAULT_SETTINGS).toMatchObject({ location: "default", notifyRainNowcast: false });
+  });
+
+  test("keeps a stored district and rejects unknown locations", async () => {
+    const sync = { get: vi.fn(), set: vi.fn() };
+    vi.stubGlobal("chrome", { storage: { sync } });
+
+    try {
+      sync.get.mockResolvedValue({ settings: { location: "sha-tin", notifyRainNowcast: true } });
+      await expect(getSettings()).resolves.toMatchObject({
+        location: "sha-tin",
+        notifyRainNowcast: true
+      });
+      sync.get.mockResolvedValue({ settings: { location: "mars", notifyRainNowcast: "yes" } });
+      await expect(getSettings()).resolves.toMatchObject({
+        location: "default",
+        notifyRainNowcast: false
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("keeps every station temperature and the wettest district rainfall", () => {
+    const current = hkoCurrentSchema.parse({
+      icon: [62],
+      temperature: {
+        data: [
+          { place: "京士柏", value: 27, unit: "C" },
+          { place: "沙田", value: 29, unit: "C" }
+        ]
+      },
+      rainfall: {
+        data: [
+          { place: "中西區", max: 0, unit: "mm" },
+          { place: "沙田", max: 4, unit: "mm" }
+        ]
+      },
+      humidity: { data: [{ value: 90 }] }
+    });
+    const weather = normalizeWeather({
+      settings: { language: "tc" },
+      fetchedAt: "2026-12-03T07:00:00.000Z",
+      stale: false,
+      error: null,
+      current,
+      forecast: { weatherForecast: [] },
+      warnsum: {},
+      warningInfo: { details: [] }
+    });
+
+    expect(weather.current.temperature).toBe(27);
+    expect(weather.current.temperatures).toEqual([
+      { place: "京士柏", value: 27 },
+      { place: "沙田", value: 29 }
+    ]);
+    expect(weather.current.rainfall).toBe(4);
+  });
+
   test("accepts missing overnight UV index from HKO current data", () => {
     const current = hkoCurrentSchema.parse({
       icon: [64],
@@ -822,6 +882,44 @@ describe("weather service normalization", () => {
       expect(setBadgeText).toHaveBeenCalledWith({ text: "雷" });
       const titleDetails = setTitle.mock.calls[0]?.[0] as { title?: string } | undefined;
       expect(titleDetails?.title).toContain("警告 雷暴警告");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("shows the selected district temperature on the toolbar badge", async () => {
+    const setBadgeText = vi.fn();
+    const setTitle = vi.fn();
+    vi.stubGlobal("chrome", {
+      action: {
+        setBadgeBackgroundColor: vi.fn(),
+        setBadgeText,
+        setBadgeTextColor: vi.fn(),
+        setIcon: vi.fn(),
+        setTitle
+      },
+      runtime: { getURL: vi.fn((path: string) => `chrome-extension://test/${path}`) },
+      storage: {
+        local: { get: vi.fn(), set: vi.fn() },
+        sync: { get: vi.fn(), set: vi.fn() }
+      }
+    });
+
+    try {
+      await updateBadge(
+        cachedWeatherForBadge({
+          temperature: 27,
+          temperatures: [
+            { place: "京士柏", value: 27 },
+            { place: "沙田", value: 29.4 }
+          ]
+        }),
+        { ...DEFAULT_SETTINGS, badgeMode: "temperature", location: "sha-tin" }
+      );
+
+      expect(setBadgeText).toHaveBeenCalledWith({ text: "29°" });
+      const titleDetails = setTitle.mock.calls[0]?.[0] as { title?: string } | undefined;
+      expect(titleDetails?.title).toContain("沙田 氣溫 29°");
     } finally {
       vi.unstubAllGlobals();
     }

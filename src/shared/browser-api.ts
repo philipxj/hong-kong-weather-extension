@@ -20,7 +20,10 @@ function fallbackStorageGet<T>(areaName: StorageAreaName, key: string): Promise<
   return Promise.resolve({ [key]: stored });
 }
 
-function fallbackStorageSet(areaName: StorageAreaName, items: Record<string, unknown>): Promise<void> {
+function fallbackStorageSet(
+  areaName: StorageAreaName,
+  items: Record<string, unknown>
+): Promise<void> {
   for (const [key, value] of Object.entries(items)) {
     fallbackStorage[areaName].set(key, value);
     writeLocalStorageValue(areaName, key, value);
@@ -98,6 +101,7 @@ export const browserApi = {
   alarms: {
     create: (name: string, info: chrome.alarms.AlarmCreateInfo) =>
       extensionApi()?.alarms?.create(name, info) ?? Promise.resolve(),
+    clear: (name: string) => extensionApi()?.alarms?.clear(name) ?? Promise.resolve(false),
     onAlarm: (callback: (alarm: chrome.alarms.Alarm) => void | Promise<void>) => {
       extensionApi()?.alarms?.onAlarm.addListener((alarm) => {
         void callback(alarm);
@@ -111,7 +115,8 @@ export const browserApi = {
       extensionApi()?.action?.setBadgeBackgroundColor(details) ?? Promise.resolve(),
     setBadgeTextColor: (details: BadgeTextColorDetails) =>
       extensionApi()?.action?.setBadgeTextColor(details) ?? Promise.resolve(),
-    setIcon: (details: IconDetails) => extensionApi()?.action?.setIcon(details) ?? Promise.resolve(),
+    setIcon: (details: IconDetails) =>
+      extensionApi()?.action?.setIcon(details) ?? Promise.resolve(),
     setTitle: (details: TitleDetails) =>
       extensionApi()?.action?.setTitle(details) ?? Promise.resolve()
   },

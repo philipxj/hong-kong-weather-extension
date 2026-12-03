@@ -45,10 +45,12 @@ vi.mock("../src/shared/browser-api", () => ({
   }
 }));
 
+import { nowcastGridCsv } from "./support/nowcast-grid";
 import {
   DEFAULT_SETTINGS,
   refreshCurrentWeather,
   refreshForecast,
+  refreshRainNowcast,
   refreshWeather,
   refreshWeatherWarnings
 } from "../src/shared/weather-service";
@@ -650,6 +652,212 @@ describe("weather refresh API usage", () => {
     }
   });
 
+  test("full refresh never downloads the rain nowcast", async () => {
+    await refreshWeather(DEFAULT_SETTINGS);
+
+    expect(fetchUrls()).not.toContain(RAIN_NOWCAST_URL);
+  });
+
+  test("stores the rain nowcast for the selected district next to the weather slices", async () => {
+    mockState.local.weatherCache = cachedWeather();
+    mockState.sync.settings = { ...DEFAULT_SETTINGS, location: "sha-tin" };
+    vi.mocked(fetch).mockImplementation(fetchWithRainNowcast(nowcastCsv([0, 1.2, 3, 0])));
+
+    const data = await refreshRainNowcast({ ...DEFAULT_SETTINGS, location: "sha-tin" });
+
+    expect(nowcastRequests()).toEqual(["range", "full"]);
+    expect(data?.current.temperature).toBe(28);
+    expect(data?.rainNowcast).toMatchObject({
+      locationId: "sha-tin",
+      updatedAt: "202612031448",
+      steps: [
+        { endTime: "202612031518", rainfallMm: 0 },
+        { endTime: "202612031548", rainfallMm: 1.2 },
+        { endTime: "202612031618", rainfallMm: 3 },
+        { endTime: "202612031648", rainfallMm: 0 }
+      ]
+    });
+  });
+
+  test("downloads only the rows near the selected district when HKO serves byte ranges", async () => {
+    const csv = nowcastGridCsv((step, lat, lon) =>
+      step === 1 && Math.abs(lat - 22.383) < 0.03 && Math.abs(lon - 114.188) < 0.03 ? 2.5 : 0
+    );
+    mockState.sync.settings = { ...DEFAULT_SETTINGS, location: "sha-tin" };
+    vi.mocked(fetch).mockImplementation(fetchWithRainNowcast(csv));
+
+    const data = await refreshRainNowcast({ ...DEFAULT_SETTINGS, location: "sha-tin" });
+
+    expect(nowcastRequests().every((kind) => kind === "range")).toBe(true);
+    expect(data?.rainNowcast?.steps.map((step) => step.rainfallMm)).toEqual([0, 2.5, 0, 0]);
+  });
+
+  test("never downloads the whole file when a full download is not allowed", async () => {
+    mockState.local.weatherCache = cachedWeather();
+    mockState.sync.settings = { ...DEFAULT_SETTINGS, location: "sha-tin" };
+    vi.mocked(fetch).mockImplementation(fetchWithRainNowcast(nowcastCsv([2, 2, 2, 2])));
+
+    const data = await refreshRainNowcast(
+      { ...DEFAULT_SETTINGS, location: "sha-tin" },
+      { allowFullDownload: false }
+    );
+
+    expect(nowcastRequests()).toEqual(["range"]);
+    expect(data).toEqual(cachedWeather());
+  });
+
+  test("reuses a rain nowcast downloaded under ten minutes ago for the same district", async () => {
+    const now = Date.parse("2026-08-14T06:00:00.000Z");
+    mockState.local.weatherCache = {
+      ...cachedWeatherWithSliceStates("2026-08-14T05:59:00.000Z"),
+      rainNowcast: storedNowcast("sha-tin", "2026-08-14T05:52:00.000Z")
+    };
+    mockState.sync.settings = { ...DEFAULT_SETTINGS, location: "tai-po" };
+
+    await refreshRainNowcast({ ...DEFAULT_SETTINGS, location: "sha-tin" }, { now });
+    expect(fetch).not.toHaveBeenCalled();
+
+    vi.mocked(fetch).mockImplementation(fetchWithRainNowcast(nowcastCsv([0, 0, 0, 0])));
+    await refreshRainNowcast({ ...DEFAULT_SETTINGS, location: "tai-po" }, { now });
+    expect(nowcastRequests()).toHaveLength(2);
+
+    await refreshRainNowcast(
+      { ...DEFAULT_SETTINGS, location: "tai-po" },
+      { force: true, now: now + 60_000 }
+    );
+    expect(nowcastRequests()).toHaveLength(4);
+  });
+
+  test("keeps a newer HKO run when an older download finishes last", async () => {
+    const newer = {
+      ...storedNowcast("sha-tin", "2026-12-03T07:00:00.000Z"),
+      updatedAt: "202612031500"
+    };
+    mockState.local.weatherCache = { ...cachedWeather(), rainNowcast: newer };
+    mockState.sync.settings = { ...DEFAULT_SETTINGS, location: "sha-tin" };
+    vi.mocked(fetch).mockImplementation(fetchWithRainNowcast(nowcastCsv([0, 1.2, 3, 0])));
+
+    const data = await refreshRainNowcast(
+      { ...DEFAULT_SETTINGS, location: "sha-tin" },
+      { force: true }
+    );
+
+    expect(data?.rainNowcast).toEqual(newer);
+  });
+
+  test("keeps the cache untouched when the rain nowcast fails", async () => {
+    mockState.local.weatherCache = cachedWeather();
+    vi.mocked(fetch).mockResolvedValue(responseWithStatus(404));
+
+    const data = await refreshRainNowcast(DEFAULT_SETTINGS);
+
+    expect(data).toEqual(cachedWeather());
+  });
+
+  test("discards a nowcast that finishes after the language changed", async () => {
+    mockState.local.weatherCache = cachedWeather();
+    mockState.sync.settings = { ...DEFAULT_SETTINGS, language: "en", notifyRainNowcast: true };
+    vi.mocked(fetch).mockImplementation(
+      fetchWithRainNowcast(nowcastCsv([2, 2, 2, 2], 22.3027, 114.1772))
+    );
+
+    await refreshRainNowcast({ ...DEFAULT_SETTINGS, notifyRainNowcast: true });
+
+    expect(mockState.local.weatherCache).toEqual(cachedWeather());
+    expect(mockState.notifications).toHaveLength(0);
+  });
+
+  test("does not overwrite weather cached in another language", async () => {
+    mockState.local.weatherCache = cachedWeather();
+    vi.mocked(fetch).mockImplementation(
+      fetchWithRainNowcast(nowcastCsv([2, 2, 2, 2], 22.3027, 114.1772))
+    );
+
+    await refreshRainNowcast({ ...DEFAULT_SETTINGS, language: "en" });
+
+    expect(mockState.local.weatherCache).toEqual(cachedWeather());
+  });
+
+  test("discards a nowcast that finishes after the district changed", async () => {
+    mockState.sync.settings = { ...DEFAULT_SETTINGS, location: "tai-po", notifyRainNowcast: true };
+    vi.mocked(fetch).mockImplementation(fetchWithRainNowcast(nowcastCsv([2, 2, 2, 2])));
+
+    await refreshRainNowcast({ ...DEFAULT_SETTINGS, location: "sha-tin", notifyRainNowcast: true });
+
+    expect(mockState.local.weatherCache).toBeUndefined();
+    expect(mockState.notifications).toHaveLength(0);
+  });
+
+  test("notifies once when rain newly appears for the selected district", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-03T07:00:00.000Z"), toFake: ["Date"] });
+    const settings = { ...DEFAULT_SETTINGS, location: "sha-tin" as const, notifyRainNowcast: true };
+    mockState.sync.settings = settings;
+    vi.mocked(fetch).mockImplementation(fetchWithRainNowcast(nowcastCsv([0, 1.2, 3, 0])));
+
+    try {
+      await refreshRainNowcast(settings);
+      await refreshRainNowcast(settings, { force: true });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(mockState.notifications).toHaveLength(1);
+    expect(notificationAt(0)).toMatchObject({
+      title: "降雨提示",
+      message: "沙田：約 20 分鐘後有雨"
+    });
+  });
+
+  test("alerts after rain alerts are turned on even if the wet run was already cached", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-03T07:00:00.000Z"), toFake: ["Date"] });
+    const settings = { ...DEFAULT_SETTINGS, location: "sha-tin" as const };
+    mockState.sync.settings = settings;
+    vi.mocked(fetch).mockImplementation(fetchWithRainNowcast(nowcastCsv([0, 1.2, 3, 0])));
+
+    try {
+      await refreshRainNowcast(settings);
+      mockState.sync.settings = { ...settings, notifyRainNowcast: true };
+      await refreshRainNowcast({ ...settings, notifyRainNowcast: true }, { force: true });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(mockState.notifications).toHaveLength(1);
+  });
+
+  test("does not send rain notifications when they are turned off", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-03T07:00:00.000Z"), toFake: ["Date"] });
+    vi.mocked(fetch).mockImplementation(fetchWithRainNowcast(nowcastCsv([2, 2, 2, 2])));
+
+    try {
+      await refreshRainNowcast({ ...DEFAULT_SETTINGS, location: "sha-tin" });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(mockState.notifications).toHaveLength(0);
+  });
+
+  test("names the Observatory area in rain notifications without a chosen district", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-03T07:00:00.000Z"), toFake: ["Date"] });
+    const settings = { ...DEFAULT_SETTINGS, language: "en" as const, notifyRainNowcast: true };
+    mockState.sync.settings = settings;
+    vi.mocked(fetch).mockImplementation(
+      fetchWithRainNowcast(nowcastCsv([2, 0, 0, 0], 22.3027, 114.1772))
+    );
+
+    try {
+      await refreshRainNowcast(settings);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(notificationAt(0)).toMatchObject({
+      title: "Rain alert",
+      message: "Near the Observatory: Rain within 30 min"
+    });
+  });
+
   test("warning refresh can seed its slice without unrelated requests", async () => {
     const data = await refreshWeatherWarnings(DEFAULT_SETTINGS);
 
@@ -659,6 +867,56 @@ describe("weather refresh API usage", () => {
     expect(data.warnings.map((warning) => warning.code)).toEqual(["WTS"]);
   });
 });
+
+const RAIN_NOWCAST_URL =
+  "https://data.weather.gov.hk/weatherAPI/hko_data/F3/Gridded_rainfall_nowcast.csv";
+
+function nowcastCsv(mm: number[], latitude = 22.383, longitude = 114.188): string {
+  const ends = ["202612031518", "202612031548", "202612031618", "202612031648"];
+  return [
+    "Updated Date and Time (in Hong Kong Time),Ending Date and Time (in Hong Kong Time),Latitude (degree),Longitude (degree),Half-hourly Nowcast Accumulated Rainfall (mm)",
+    ...mm.map((value, index) => `202612031448,${ends[index]},${latitude},${longitude},${value}`)
+  ].join("\n");
+}
+
+/** Serves the nowcast like HKO does: byte ranges as 206, otherwise the whole file. */
+function fetchWithRainNowcast(csv: string) {
+  return (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    if (inputToUrl(input) !== RAIN_NOWCAST_URL) return fetchHkoFixture(input);
+    const range = /^bytes=(\d+)-(\d+)$/.exec(rangeHeader(init) ?? "");
+    if (!range) return Promise.resolve(textResponse(csv));
+    const slice = csv.slice(Number(range[1]), Number(range[2]) + 1);
+    return Promise.resolve({
+      ...textResponse(slice),
+      status: 206,
+      body: { cancel: () => Promise.resolve() }
+    } as unknown as Response);
+  };
+}
+
+function rangeHeader(init: RequestInit | undefined): string | undefined {
+  return (init?.headers as Record<string, string> | undefined)?.Range;
+}
+
+/** Nowcast requests as "range" (partial) or "full" (whole 2.7 MB file). */
+function nowcastRequests(): Array<"range" | "full"> {
+  return vi
+    .mocked(fetch)
+    .mock.calls.filter(([input]) => inputToUrl(input) === RAIN_NOWCAST_URL)
+    .map(([, init]) => (rangeHeader(init) ? "range" : "full"));
+}
+
+function storedNowcast(
+  locationId: "sha-tin" | "tai-po",
+  fetchedAt: string
+): NonNullable<WeatherData["rainNowcast"]> {
+  return {
+    locationId,
+    updatedAt: "202608141348",
+    fetchedAt,
+    steps: [{ endTime: "202608141418", rainfallMm: 0 }]
+  };
+}
 
 function fetchHkoFixture(input: string | URL | Request): Promise<Response> {
   const url = new URL(inputToUrl(input));

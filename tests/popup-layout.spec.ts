@@ -28,6 +28,7 @@ interface LayoutScenario {
   activePanel?: ImageryPanelType;
   days?: [string, string][];
   lang?: string;
+  rainNowcast?: { levels: number[]; text: string } | null;
   readings?: [string, string][];
   scene?: string;
   warnings: string;
@@ -41,6 +42,7 @@ interface LayoutScenario {
 const scenarios: Array<LayoutScenario & { name: string }> = [
   {
     name: "two warnings",
+    rainNowcast: { levels: [0, 1, 2, 0], text: "約 30 分鐘後有雨" },
     warnings: `
       <button class="warning-signal warning-signal-thunderstorm"><img class="warning-signal-icon" src="${ICON}" alt="雷暴警告"></button>
       <button class="warning-signal warning-signal-rain-amber"><img class="warning-signal-icon" src="${ICON}" alt="黃色暴雨警告信號"></button>
@@ -49,6 +51,7 @@ const scenarios: Array<LayoutScenario & { name: string }> = [
   },
   {
     name: "four warnings",
+    rainNowcast: { levels: [3, 3, 2, 1], text: "30 分鐘內有雨" },
     warnings: `
       <button class="warning-signal warning-signal-rain-black"><img class="warning-signal-icon" src="${ICON}" alt="黑色暴雨警告信號"></button>
       <button class="warning-signal warning-signal-landslip"><img class="warning-signal-icon" src="${ICON}" alt="山泥傾瀉警告"></button>
@@ -59,6 +62,7 @@ const scenarios: Array<LayoutScenario & { name: string }> = [
   },
   {
     name: "no warnings and no special tips",
+    rainNowcast: { levels: [0, 0, 0, 0], text: "天文台一帶：預計未來 1.5 小時沒有雨" },
     warnings: `<div class="warning-signal-empty">沒有警告信號</div>`,
     special: null
   },
@@ -71,11 +75,32 @@ const scenarios: Array<LayoutScenario & { name: string }> = [
   },
   {
     name: "long special weather tip",
+    rainNowcast: { levels: [0, 0, 1, 1], text: "約 1 小時後有雨" },
     warnings: `
       <button class="warning-signal warning-signal-thunderstorm"><img class="warning-signal-icon" src="${ICON}" alt="雷暴警告"></button>
       <button class="warning-signal warning-signal-rain-amber"><img class="warning-signal-icon" src="${ICON}" alt="黃色暴雨警告信號"></button>
     `,
     special: "高溫天氣可能影響健康，市民應補充足夠水分，避免長時間在戶外曝曬"
+  },
+  {
+    name: "English district temperature and rain nowcast",
+    lang: "en",
+    title: "Heavy Rain",
+    rainNowcast: { levels: [0, 0, 0, 0], text: "Near HKO: No rain expected in the next 1.5 hours" },
+    readings: [
+      ["Central & Western temp", "24°"],
+      ["Humidity", "94%"],
+      ["UV Index", "0.1 <small>(low)</small>"]
+    ],
+    warnings: `
+      <button class="warning-signal warning-signal-rain-black"><img class="warning-signal-icon" src="${ICON}" alt="Black Rainstorm Warning Signal"></button>
+      <button class="warning-signal warning-signal-landslip"><img class="warning-signal-icon" src="${ICON}" alt="Landslip Warning"></button>
+      <button class="warning-signal warning-signal-thunderstorm"><img class="warning-signal-icon" src="${ICON}" alt="Thunderstorm Warning"></button>
+      <button class="warning-signal warning-signal-flooding"><img class="warning-signal-icon" src="${ICON}" alt="Special Announcement on Flooding in the northern New Territories"></button>
+    `,
+    special:
+      "Intense gusts reaching 85 kilometres per hour or above may continue to affect Hong Kong.",
+    specialTitle: "Special Weather Tips"
   },
   {
     name: "English heavy rain labels",
@@ -366,6 +391,20 @@ test.describe("popup layout", () => {
           tropicalCycloneTabVisible: tcTab ? !tcTab.hasAttribute("hidden") : false,
           tropicalCycloneTrack: optionalRect(".tropical-cyclone-track"),
           warning: rect(".warning-signal-row"),
+          rainNowcast: optionalRect(".rain-nowcast:not([hidden])"),
+          rainNowcastBarCount: document.querySelectorAll(
+            ".rain-nowcast:not([hidden]) .rain-nowcast-bar"
+          ).length,
+          rainNowcastBarsInside: allInside(".legacy-current", ".rain-nowcast-bar"),
+          rainNowcastTextFits: (() => {
+            const text = document.querySelector<HTMLElement>(".rain-nowcast-text");
+            return text ? text.scrollWidth <= text.clientWidth + 1 : true;
+          })(),
+          currentTempLabelFits: (() => {
+            const label = document.querySelector<HTMLElement>(".legacy-reading:first-child span");
+            return label ? label.scrollWidth <= label.clientWidth + 1 : true;
+          })(),
+          humidityReading: rect(".legacy-reading:nth-child(2)"),
           contentLeftPadding: Math.round(rect(".legacy-current").left - rect(".popup-shell").left),
           forecastItemsInside: allInside(".legacy-forecast", ".legacy-forecast-day"),
           signalItemsInside: allInside(".warning-signal-row", ".warning-signal"),
@@ -390,6 +429,22 @@ test.describe("popup layout", () => {
       expect(Math.abs(layout.imageryCard.height - layout.current.height)).toBeLessThanOrEqual(6);
       expect(layout.titleTextScrollWidth).toBeLessThanOrEqual(layout.titleTextClientWidth + 1);
       expect(overlaps(layout.readings, layout.warning)).toBe(false);
+      expect(layout.currentTempLabelFits).toBe(true);
+      expect(overlaps(layout.currentTemp, layout.humidityReading)).toBe(false);
+      if (scenario.rainNowcast) {
+        if (!layout.rainNowcast) throw new Error("Missing rain nowcast line");
+        expect(layout.rainNowcastBarCount).toBe(4);
+        expect(layout.rainNowcastBarsInside).toBe(true);
+        expect(layout.rainNowcastTextFits).toBe(true);
+        expect(layout.rainNowcast.left).toBeGreaterThanOrEqual(layout.current.left);
+        expect(layout.rainNowcast.right).toBeLessThanOrEqual(layout.current.right - 12);
+        expect(layout.rainNowcast.top).toBeGreaterThanOrEqual(layout.readings.bottom + 4);
+        expect(layout.rainNowcast.bottom).toBeLessThanOrEqual(layout.warning.top - 4);
+        expect(overlaps(layout.rainNowcast, layout.currentTemp)).toBe(false);
+        expect(overlaps(layout.rainNowcast, layout.warning)).toBe(false);
+      } else {
+        expect(layout.rainNowcast).toBeNull();
+      }
       expect(layout.sceneBackground).toContain(`${scenario.scene ?? "rain"}.webp`);
       expect(layout.specialHidden).toBe(scenario.special === null);
       if (scenario.special !== null) {
@@ -1510,6 +1565,7 @@ async function fixtureHtml({
   activePanel: requestedActivePanel,
   days: scenarioDays,
   lang = "zh-Hant",
+  rainNowcast = null,
   readings: scenarioReadings,
   scene = "rain",
   special,
@@ -1558,6 +1614,7 @@ async function fixtureHtml({
               <div class="legacy-readings">
                 ${readings.map(([label, value], index) => `<div class="legacy-reading${index === 2 ? " legacy-reading-uv" : ""}"><span>${label}</span><strong>${value}</strong></div>`).join("")}
               </div>
+              <div class="rain-nowcast"${rainNowcast ? "" : " hidden"}><span class="rain-nowcast-bars" aria-hidden="true">${(rainNowcast?.levels ?? []).map((level) => `<span class="rain-nowcast-bar" data-level="${level}"></span>`).join("")}</span><span class="rain-nowcast-text">${rainNowcast?.text ?? ""}</span></div>
               <div class="warning-signal-row">${warnings}</div>
             </section>
             <button class="special-weather-card"${special === null ? " hidden" : ""}><div class="special-weather-title">${specialTitle}</div><div class="special-weather-content">${special ?? ""}</div></button>

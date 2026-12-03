@@ -66,6 +66,11 @@
             </div>
           </div>
 
+          <div id="rain-nowcast" class="rain-nowcast" hidden>
+            <span id="rain-nowcast-bars" class="rain-nowcast-bars" aria-hidden="true"></span>
+            <span id="rain-nowcast-text" class="rain-nowcast-text"></span>
+          </div>
+
           <div
             id="warning-signal-row"
             class="warning-signal-row"
@@ -144,7 +149,9 @@
                   value="1"
                   aria-label="雷達動畫格數"
                 />
-                <output id="radar-playback-position" class="radar-playback-position">-- / --</output>
+                <output id="radar-playback-position" class="radar-playback-position"
+                  >-- / --</output
+                >
               </div>
               <span
                 class="imagery-toolbar-divider radar-playback-divider"
