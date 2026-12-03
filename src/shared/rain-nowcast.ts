@@ -28,14 +28,25 @@ export interface ParsedRainNowcast {
   steps: RainNowcastStep[];
 }
 
+/** Latitude and longitude half-widths of the box that holds the 2.5 km search circle. */
+export function rainNowcastSearchWindow(latitude: number): {
+  latitudeWindow: number;
+  longitudeWindow: number;
+} {
+  const kmPerLongitudeDegree = KM_PER_LATITUDE_DEGREE * Math.cos((latitude * Math.PI) / 180);
+  return {
+    latitudeWindow: SEARCH_RADIUS_KM / KM_PER_LATITUDE_DEGREE,
+    longitudeWindow: SEARCH_RADIUS_KM / kmPerLongitudeDegree
+  };
+}
+
 export function parseRainNowcastCsv(
   text: string,
   latitude: number,
   longitude: number
 ): ParsedRainNowcast | null {
   const kmPerLongitudeDegree = KM_PER_LATITUDE_DEGREE * Math.cos((latitude * Math.PI) / 180);
-  const latitudeWindow = SEARCH_RADIUS_KM / KM_PER_LATITUDE_DEGREE;
-  const longitudeWindow = SEARCH_RADIUS_KM / kmPerLongitudeDegree;
+  const { latitudeWindow, longitudeWindow } = rainNowcastSearchWindow(latitude);
   const byEndTime = new Map<string, number>();
   let updatedAt = "";
 
@@ -119,7 +130,7 @@ export function rainNowcastIsCurrent(
   return Number.isFinite(issuedAt) && now - issuedAt <= maxAgeMs;
 }
 
-/** Whether the download is recent enough to skip another 2.7 MB request. */
+/** Whether the download is recent enough to skip another request. */
 export function rainNowcastDownloadIsFresh(
   nowcast: RainNowcast | null | undefined,
   locationId: LocationId,
@@ -187,11 +198,12 @@ export function formatRainNowcastSummary(
 }
 
 /**
- * The nowcast file is about 2.7 MB, so background polling only runs while rain is plausible:
+ * Whether rain is plausible enough to justify the whole 2.7 MB nowcast file when the ~100 KB
+ * ranged download fails:
  * a rain or thunderstorm warning, a showery current weather icon, rain recorded somewhere in
  * the past hour, or a recent nowcast for this location that still expects rain.
  */
-export function shouldPollRainNowcast(
+export function rainIsPlausible(
   weather: WeatherData | null,
   locationId: LocationId,
   now: number

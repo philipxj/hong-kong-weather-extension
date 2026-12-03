@@ -9,7 +9,7 @@ import {
   rainNowcastIsCurrent,
   rainNowcastLevel,
   shouldNotifyRainNowcast,
-  shouldPollRainNowcast,
+  rainIsPlausible,
   upcomingRainNowcastSteps
 } from "../src/shared/rain-nowcast";
 import { createEmptyWeatherData } from "../src/shared/weather-cache";
@@ -153,16 +153,16 @@ describe("rain nowcast timing", () => {
   });
 });
 
-describe("rain nowcast background polling", () => {
+describe("rain plausibility for the full-file fallback", () => {
   function weather(overrides: Partial<WeatherData> = {}): WeatherData {
     const base = createEmptyWeatherData("tc");
     return { ...base, ...overrides, current: { ...base.current, ...overrides.current } };
   }
 
   test("skips polling in dry weather", () => {
-    expect(shouldPollRainNowcast(null, "sha-tin", NOW)).toBe(false);
+    expect(rainIsPlausible(null, "sha-tin", NOW)).toBe(false);
     expect(
-      shouldPollRainNowcast(
+      rainIsPlausible(
         weather({ current: { ...weather().current, icon: 50, rainfall: 0 } }),
         "sha-tin",
         NOW
@@ -173,48 +173,34 @@ describe("rain nowcast background polling", () => {
   test("polls during rain or thunderstorm warnings", () => {
     for (const type of ["rain-amber", "rain-red", "rain-black", "thunderstorm"] as const) {
       expect(
-        shouldPollRainNowcast(weather({ warnings: [{ type } as WeatherWarning] }), "sha-tin", NOW)
+        rainIsPlausible(weather({ warnings: [{ type } as WeatherWarning] }), "sha-tin", NOW)
       ).toBe(true);
     }
     expect(
-      shouldPollRainNowcast(
-        weather({ warnings: [{ type: "heat" } as WeatherWarning] }),
-        "sha-tin",
-        NOW
-      )
+      rainIsPlausible(weather({ warnings: [{ type: "heat" } as WeatherWarning] }), "sha-tin", NOW)
     ).toBe(false);
   });
 
   test("polls when the weather icon shows showers or rain", () => {
     for (const icon of [53, 54, 62, 63, 64, 65, "63"]) {
       expect(
-        shouldPollRainNowcast(weather({ current: { ...weather().current, icon } }), "sha-tin", NOW)
+        rainIsPlausible(weather({ current: { ...weather().current, icon } }), "sha-tin", NOW)
       ).toBe(true);
     }
   });
 
   test("polls when rain fell somewhere in the past hour", () => {
     expect(
-      shouldPollRainNowcast(
-        weather({ current: { ...weather().current, rainfall: 2 } }),
-        "sha-tin",
-        NOW
-      )
+      rainIsPlausible(weather({ current: { ...weather().current, rainfall: 2 } }), "sha-tin", NOW)
     ).toBe(true);
   });
 
   test("keeps polling while a recent nowcast for the same location still expects rain", () => {
-    expect(shouldPollRainNowcast(weather({ rainNowcast: nowcast([0, 1]) }), "sha-tin", NOW)).toBe(
-      true
-    );
-    expect(shouldPollRainNowcast(weather({ rainNowcast: nowcast([0, 1]) }), "tai-po", NOW)).toBe(
-      false
-    );
-    expect(shouldPollRainNowcast(weather({ rainNowcast: nowcast([0, 0]) }), "sha-tin", NOW)).toBe(
-      false
-    );
+    expect(rainIsPlausible(weather({ rainNowcast: nowcast([0, 1]) }), "sha-tin", NOW)).toBe(true);
+    expect(rainIsPlausible(weather({ rainNowcast: nowcast([0, 1]) }), "tai-po", NOW)).toBe(false);
+    expect(rainIsPlausible(weather({ rainNowcast: nowcast([0, 0]) }), "sha-tin", NOW)).toBe(false);
     expect(
-      shouldPollRainNowcast(weather({ rainNowcast: nowcast([1, 0]) }), "sha-tin", NOW + 20 * MINUTE)
+      rainIsPlausible(weather({ rainNowcast: nowcast([1, 0]) }), "sha-tin", NOW + 20 * MINUTE)
     ).toBe(false);
   });
 });

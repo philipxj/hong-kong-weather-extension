@@ -146,7 +146,7 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     options: "設定",
     rainNowcastNotification: "降雨提示",
     rainNowcastNotificationDescription:
-      "天文台預測所選地區未來兩小時會下雨時通知一次。只會在有雨或雷暴警告、天氣圖示有雨或過去一小時有雨時於背景檢查，每次約下載 2.7 MB。",
+      "天文台預測所選地區未來兩小時會下雨時通知一次。背景每 15 分鐘檢查一次，通常只下載所選地區附近約 100 KB 數據；如分段下載失敗而又可能下雨，會改為下載完整的 2.7 MB 檔案。",
     refreshIntervals: "更新間隔",
     saveSettings: "儲存設定",
     saved: "已儲存",
@@ -235,7 +235,7 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     options: "设置",
     rainNowcastNotification: "降雨提示",
     rainNowcastNotificationDescription:
-      "天文台预测所选地区未来两小时会下雨时通知一次。只会在有雨或雷暴警告、天气图标有雨或过去一小时有雨时于后台检查，每次约下载 2.7 MB。",
+      "天文台预测所选地区未来两小时会下雨时通知一次。后台每 15 分钟检查一次，通常只下载所选地区附近约 100 KB 数据；如分段下载失败而又可能下雨，会改为下载完整的 2.7 MB 文件。",
     refreshIntervals: "更新间隔",
     saveSettings: "保存设置",
     saved: "已保存",
@@ -326,7 +326,7 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     options: "Options",
     rainNowcastNotification: "Rain alerts",
     rainNowcastNotificationDescription:
-      "Notify once when the Observatory expects rain in your district within two hours. The background only checks during rain or thunderstorm warnings, a rainy weather icon or rain in the past hour; each check downloads about 2.7 MB.",
+      "Notify once when the Observatory expects rain in your district within two hours. The background checks every 15 minutes, usually downloading only about 100 KB near your district; if that partial download fails while rain is likely, it falls back to the full 2.7 MB file.",
     refreshIntervals: "Refresh intervals",
     saveSettings: "Save settings",
     saved: "Saved",

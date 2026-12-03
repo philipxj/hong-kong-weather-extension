@@ -1,6 +1,6 @@
 import { browserApi } from "./shared/browser-api";
 import { createInFlightTaskRunner } from "./shared/in-flight-task";
-import { shouldPollRainNowcast } from "./shared/rain-nowcast";
+import { rainIsPlausible } from "./shared/rain-nowcast";
 import {
   getCachedWeather,
   getSettings,
@@ -163,8 +163,16 @@ async function refreshWarningsAndBadge(): Promise<WeatherData> {
 async function pollRainNowcast(): Promise<void> {
   const settings = await getSettings();
   if (!settings.notifyRainNowcast) return;
-  if (!shouldPollRainNowcast(await getCachedWeather(), settings.location, Date.now())) return;
-  await runRainNowcastTask(`fresh:${settings.language}:${settings.location}`, () =>
-    refreshRainNowcast(settings)
+  // The ranged download is ~100 KB, so check every time; only fall back to the 2.7 MB file
+  // while rain is plausible.
+  const allowFullDownload = rainIsPlausible(
+    await getCachedWeather(),
+    settings.location,
+    Date.now()
+  );
+  // Popup requests always allow the full file, so they never share a range-only check.
+  const policy = allowFullDownload ? "full-ok" : "range-only";
+  await runRainNowcastTask(`fresh:${settings.language}:${settings.location}:${policy}`, () =>
+    refreshRainNowcast(settings, { allowFullDownload })
   );
 }

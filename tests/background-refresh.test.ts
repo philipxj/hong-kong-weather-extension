@@ -147,8 +147,9 @@ describe("background refresh coalescing", () => {
     });
   });
 
-  test("polls the rain nowcast in the background only while rain is plausible", async () => {
-    mockWeatherService.getSettings.mockResolvedValue({ ...settings(), notifyRainNowcast: true });
+  test("checks the rain nowcast on every alarm, allowing the full file only when rain is plausible", async () => {
+    const enabled = { ...settings(), notifyRainNowcast: true };
+    mockWeatherService.getSettings.mockResolvedValue(enabled);
     await import("../src/background");
     const alarm = mockBrowserApi.alarmHandler;
     if (!alarm) throw new Error("Missing alarm handler");
@@ -158,17 +159,49 @@ describe("background refresh coalescing", () => {
       current: { ...weatherData().current, icon: 50, rainfall: 0 }
     });
     await alarm({ name: "rain-nowcast" });
-    expect(mockWeatherService.refreshRainNowcast).not.toHaveBeenCalled();
+    expect(mockWeatherService.refreshRainNowcast).toHaveBeenLastCalledWith(enabled, {
+      allowFullDownload: false
+    });
 
     mockWeatherService.getCachedWeather.mockResolvedValue({
       ...weatherData(),
       current: { ...weatherData().current, icon: 63 }
     });
     await alarm({ name: "rain-nowcast" });
-    expect(mockWeatherService.refreshRainNowcast).toHaveBeenCalledWith({
-      ...settings(),
-      notifyRainNowcast: true
+    expect(mockWeatherService.refreshRainNowcast).toHaveBeenLastCalledWith(enabled, {
+      allowFullDownload: true
     });
+  });
+
+  test("does not let the popup share a range-only background check", async () => {
+    const enabled = { ...settings(), notifyRainNowcast: true };
+    mockWeatherService.getSettings.mockResolvedValue(enabled);
+    mockWeatherService.getCachedWeather.mockResolvedValue({
+      ...weatherData(),
+      current: { ...weatherData().current, icon: 50, rainfall: 0 }
+    });
+    let finishAlarm!: (data: WeatherData) => void;
+    mockWeatherService.refreshRainNowcast.mockImplementationOnce(
+      () =>
+        new Promise<WeatherData>((resolve) => {
+          finishAlarm = resolve;
+        })
+    );
+    await import("../src/background");
+    const alarm = mockBrowserApi.alarmHandler;
+    const handler = mockBrowserApi.messageHandler;
+    if (!alarm || !handler) throw new Error("Missing background handlers");
+
+    const background = Promise.resolve(alarm({ name: "rain-nowcast" }));
+    await vi.waitFor(() => expect(mockWeatherService.refreshRainNowcast).toHaveBeenCalledOnce());
+    await handler({ force: false, type: "refreshRainNowcast" });
+
+    expect(mockWeatherService.refreshRainNowcast).toHaveBeenCalledTimes(2);
+    expect(mockWeatherService.refreshRainNowcast).toHaveBeenLastCalledWith(enabled, {
+      force: false
+    });
+    finishAlarm(weatherData());
+    await background;
   });
 
   test("badges alarm refreshes with the settings saved while they were fetching", async () => {

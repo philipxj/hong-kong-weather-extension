@@ -10,6 +10,7 @@ const DEFAULT_RETRY_DELAYS_MS = [250, 750] as const;
 export interface HkoRequestOptions {
   clearTimeoutImpl?: typeof clearTimeout;
   fetchImpl?: typeof fetch;
+  headers?: Record<string, string>;
   retryDelaysMs?: readonly number[];
   setTimeoutImpl?: typeof setTimeout;
   timeoutMs?: number;
@@ -71,6 +72,7 @@ async function fetchHkoAttempt(url: string, options: HkoResponseOptions): Promis
   try {
     const response = await (options.fetchImpl ?? fetch)(url, {
       cache: "no-store",
+      ...(options.headers ? { headers: options.headers } : {}),
       signal: controller.signal
     });
     if (!response.ok) throw new HkoHttpError(response.status);

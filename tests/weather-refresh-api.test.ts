@@ -45,6 +45,7 @@ vi.mock("../src/shared/browser-api", () => ({
   }
 }));
 
+import { nowcastGridCsv } from "./support/nowcast-grid";
 import {
   DEFAULT_SETTINGS,
   refreshCurrentWeather,
@@ -664,7 +665,7 @@ describe("weather refresh API usage", () => {
 
     const data = await refreshRainNowcast({ ...DEFAULT_SETTINGS, location: "sha-tin" });
 
-    expect(fetchUrls()).toEqual([RAIN_NOWCAST_URL]);
+    expect(nowcastRequests()).toEqual(["range", "full"]);
     expect(data?.current.temperature).toBe(28);
     expect(data?.rainNowcast).toMatchObject({
       locationId: "sha-tin",
@@ -676,6 +677,33 @@ describe("weather refresh API usage", () => {
         { endTime: "202612031648", rainfallMm: 0 }
       ]
     });
+  });
+
+  test("downloads only the rows near the selected district when HKO serves byte ranges", async () => {
+    const csv = nowcastGridCsv((step, lat, lon) =>
+      step === 1 && Math.abs(lat - 22.383) < 0.03 && Math.abs(lon - 114.188) < 0.03 ? 2.5 : 0
+    );
+    mockState.sync.settings = { ...DEFAULT_SETTINGS, location: "sha-tin" };
+    vi.mocked(fetch).mockImplementation(fetchWithRainNowcast(csv));
+
+    const data = await refreshRainNowcast({ ...DEFAULT_SETTINGS, location: "sha-tin" });
+
+    expect(nowcastRequests().every((kind) => kind === "range")).toBe(true);
+    expect(data?.rainNowcast?.steps.map((step) => step.rainfallMm)).toEqual([0, 2.5, 0, 0]);
+  });
+
+  test("never downloads the whole file when a full download is not allowed", async () => {
+    mockState.local.weatherCache = cachedWeather();
+    mockState.sync.settings = { ...DEFAULT_SETTINGS, location: "sha-tin" };
+    vi.mocked(fetch).mockImplementation(fetchWithRainNowcast(nowcastCsv([2, 2, 2, 2])));
+
+    const data = await refreshRainNowcast(
+      { ...DEFAULT_SETTINGS, location: "sha-tin" },
+      { allowFullDownload: false }
+    );
+
+    expect(nowcastRequests()).toEqual(["range"]);
+    expect(data).toEqual(cachedWeather());
   });
 
   test("reuses a rain nowcast downloaded under ten minutes ago for the same district", async () => {
@@ -691,13 +719,13 @@ describe("weather refresh API usage", () => {
 
     vi.mocked(fetch).mockImplementation(fetchWithRainNowcast(nowcastCsv([0, 0, 0, 0])));
     await refreshRainNowcast({ ...DEFAULT_SETTINGS, location: "tai-po" }, { now });
-    expect(fetchUrls()).toEqual([RAIN_NOWCAST_URL]);
+    expect(nowcastRequests()).toHaveLength(2);
 
     await refreshRainNowcast(
       { ...DEFAULT_SETTINGS, location: "tai-po" },
       { force: true, now: now + 60_000 }
     );
-    expect(fetchUrls()).toEqual([RAIN_NOWCAST_URL, RAIN_NOWCAST_URL]);
+    expect(nowcastRequests()).toHaveLength(4);
   });
 
   test("keeps a newer HKO run when an older download finishes last", async () => {
@@ -851,11 +879,31 @@ function nowcastCsv(mm: number[], latitude = 22.383, longitude = 114.188): strin
   ].join("\n");
 }
 
+/** Serves the nowcast like HKO does: byte ranges as 206, otherwise the whole file. */
 function fetchWithRainNowcast(csv: string) {
-  return (input: string | URL | Request): Promise<Response> =>
-    inputToUrl(input) === RAIN_NOWCAST_URL
-      ? Promise.resolve(textResponse(csv))
-      : fetchHkoFixture(input);
+  return (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    if (inputToUrl(input) !== RAIN_NOWCAST_URL) return fetchHkoFixture(input);
+    const range = /^bytes=(\d+)-(\d+)$/.exec(rangeHeader(init) ?? "");
+    if (!range) return Promise.resolve(textResponse(csv));
+    const slice = csv.slice(Number(range[1]), Number(range[2]) + 1);
+    return Promise.resolve({
+      ...textResponse(slice),
+      status: 206,
+      body: { cancel: () => Promise.resolve() }
+    } as unknown as Response);
+  };
+}
+
+function rangeHeader(init: RequestInit | undefined): string | undefined {
+  return (init?.headers as Record<string, string> | undefined)?.Range;
+}
+
+/** Nowcast requests as "range" (partial) or "full" (whole 2.7 MB file). */
+function nowcastRequests(): Array<"range" | "full"> {
+  return vi
+    .mocked(fetch)
+    .mock.calls.filter(([input]) => inputToUrl(input) === RAIN_NOWCAST_URL)
+    .map(([, init]) => (rangeHeader(init) ? "range" : "full"));
 }
 
 function storedNowcast(

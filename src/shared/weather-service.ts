@@ -20,6 +20,7 @@ import {
   type HkoWarningInfo
 } from "./hko-schemas";
 import { weatherIconAssetPath } from "./local-weather-assets";
+import { fetchRainNowcastNear } from "./rain-nowcast-range";
 import {
   continuesAlertedSpell,
   formatRainNowcastSummary,
@@ -54,7 +55,7 @@ import type {
 
 const FORECAST_TTL_MS = 120 * 60_000;
 const TROPICAL_CYCLONE_TTL_MS = 60 * 60_000;
-/** HKO reruns the nowcast about every 12 minutes; the file is ~2.7 MB, so reuse it until then. */
+/** HKO reruns the nowcast about every 12 minutes, so reuse a download until then. */
 const RAIN_NOWCAST_TTL_MS = 10 * 60_000;
 const RAIN_NOWCAST_TIMEOUT_MS = 20_000;
 const sliceRefreshGenerations: Record<WeatherSliceName, number> = {
@@ -504,9 +505,17 @@ export async function refreshTropicalCyclones(
  * download is under ten minutes old. It is best effort and kept apart from the weather slices:
  * a failure keeps the previous cache untouched and never marks the weather data as stale.
  */
+export interface RefreshRainNowcastOptions extends RefreshWeatherOptions {
+  /**
+   * Fall back to the whole 2.7 MB file when the ranged download fails. Default true; background
+   * polling only allows it while rain is plausible.
+   */
+  allowFullDownload?: boolean;
+}
+
 export async function refreshRainNowcast(
   settings: Settings | null = null,
-  options: RefreshWeatherOptions = {}
+  options: RefreshRainNowcastOptions = {}
 ): Promise<WeatherData | null> {
   const activeSettings = settings ?? (await getSettings());
   const cached = await getCachedWeather();
@@ -526,19 +535,26 @@ export async function refreshRainNowcast(
   const { latitude, longitude } = locationCoordinates(activeSettings.location);
   let parsed: ReturnType<typeof parseRainNowcastCsv> = null;
   try {
-    parsed = parseRainNowcastCsv(
-      await fetchHko(RAIN_NOWCAST_URL, {
-        readResponse: (response) => response.text(),
-        timeoutMs: RAIN_NOWCAST_TIMEOUT_MS
-      }),
-      latitude,
-      longitude
-    );
+    parsed = await fetchRainNowcastNear(latitude, longitude, fetchRainNowcastRange);
   } catch {
-    // Best effort: keep showing the last nowcast, if any.
+    // Fall through to the whole file, if allowed.
+  }
+  if (!parsed && options.allowFullDownload !== false) {
+    try {
+      parsed = parseRainNowcastCsv(
+        await fetchHko(RAIN_NOWCAST_URL, {
+          readResponse: (response) => response.text(),
+          timeoutMs: RAIN_NOWCAST_TIMEOUT_MS
+        }),
+        latitude,
+        longitude
+      );
+    } catch {
+      // Best effort: keep showing the last nowcast, if any.
+    }
   }
 
-  // The 2.7 MB download can outlast a settings change; never store or announce a stale result.
+  // The download can outlast a settings change; never store or announce a stale result.
   const latestSettings = await getSettings();
   if (
     !parsed ||
@@ -582,6 +598,20 @@ export async function refreshRainNowcast(
     await notify(copy.rainNowcastTitle, `${place}${copy.rainAreaSeparator}${summary}`);
   }
   return next;
+}
+
+function fetchRainNowcastRange(start: number, end: number): Promise<string | null> {
+  return fetchHko(RAIN_NOWCAST_URL, {
+    headers: { Range: `bytes=${start}-${end}` },
+    readResponse: async (response) => {
+      if (response.status !== 206) {
+        // The server ignored the range and is sending the whole file; stop it.
+        await response.body?.cancel();
+        return null;
+      }
+      return response.text();
+    }
+  });
 }
 
 export async function updateBadge(

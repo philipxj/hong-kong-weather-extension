@@ -443,7 +443,7 @@ async function load({ force = false }: { force?: boolean } = {}): Promise<void> 
   }
 }
 
-/** The nowcast is a 2.7 MB download, so it fills in after the rest of the popup is shown. */
+/** The nowcast is a separate, slower download, so it fills in after the rest of the popup. */
 async function loadRainNowcast(force: boolean): Promise<void> {
   try {
     const response = await browserApi.runtime.sendMessage<RefreshRainNowcastResponse>({
