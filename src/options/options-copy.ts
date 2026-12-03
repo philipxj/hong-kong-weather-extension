@@ -121,7 +121,7 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     location: "我的地區",
     locationDefault: "全港（預設）",
     locationDescription:
-      "現時氣溫、工具列徽章及落雨預報會改用所選地區；濕度及紫外線指數只有全港讀數。",
+      "現時氣溫、工具列徽章及降雨預報會改用所選地區；濕度及紫外線指數只有全港讀數。",
     notificationChangesOnlyDescription:
       "通知只會在警告狀態有變化時發出；已經生效中的警告不會每次更新都彈出。",
     notificationWarningCategories: "通知警告種類",
