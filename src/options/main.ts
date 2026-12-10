@@ -72,6 +72,7 @@ function hydrate(values: Settings): void {
     input.checked = selectedBadgeCategories.has(input.value as BadgeWarningCategory);
   }
   query<HTMLSelectElement>("#badgeMode", form).value = values.badgeMode;
+  query<HTMLSelectElement>("#defaultRadarRangeKm", form).value = String(values.defaultRadarRangeKm);
   query<HTMLInputElement>("#currentRefreshMinutes", form).value = String(
     values.currentRefreshMinutes
   );
@@ -91,6 +92,9 @@ function readForm(): Settings {
     badgeMode: query<HTMLSelectElement>("#badgeMode", form).value as Settings["badgeMode"],
     location: isLocationId(locationSelect.value) ? locationSelect.value : DEFAULT_LOCATION_ID,
     notifyRainNowcast: query<HTMLInputElement>("#notifyRainNowcast", form).checked,
+    defaultRadarRangeKm: Number(
+      query<HTMLSelectElement>("#defaultRadarRangeKm", form).value
+    ) as Settings["defaultRadarRangeKm"],
     currentRefreshMinutes: clampNumber(
       query<HTMLInputElement>("#currentRefreshMinutes", form).value,
       10,

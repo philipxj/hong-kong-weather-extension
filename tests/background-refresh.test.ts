@@ -280,6 +280,7 @@ function settings(): Settings {
     currentRefreshMinutes: 15,
     location: "default",
     notifyRainNowcast: false,
+    defaultRadarRangeKm: 64,
     language: "tc",
     notifyCancelled: true,
     notifyExtended: true,
