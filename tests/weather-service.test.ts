@@ -188,6 +188,22 @@ describe("weather service normalization", () => {
     }
   });
 
+  test("defaults the radar range to 64 km and keeps only offered ranges", async () => {
+    const sync = { get: vi.fn(), set: vi.fn() };
+    vi.stubGlobal("chrome", { storage: { sync } });
+
+    try {
+      sync.get.mockResolvedValue({ settings: {} });
+      await expect(getSettings()).resolves.toMatchObject({ defaultRadarRangeKm: 64 });
+      sync.get.mockResolvedValue({ settings: { defaultRadarRangeKm: 128 } });
+      await expect(getSettings()).resolves.toMatchObject({ defaultRadarRangeKm: 128 });
+      sync.get.mockResolvedValue({ settings: { defaultRadarRangeKm: 100 } });
+      await expect(getSettings()).resolves.toMatchObject({ defaultRadarRangeKm: 64 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("keeps every station temperature and the wettest district rainfall", () => {
     const current = hkoCurrentSchema.parse({
       icon: [62],

@@ -10,6 +10,7 @@ import {
 import { weatherScene } from "./weather-scene";
 import { weatherCaption } from "./weather-caption";
 import {
+  DEFAULT_SETTINGS,
   getCachedWeather,
   getSettings,
   getSignalWarnings,
@@ -20,6 +21,7 @@ import type {
   ForecastDay,
   ImageryType,
   Language,
+  RadarRangeKm,
   Settings,
   TropicalCyclone,
   WeatherData,
@@ -79,6 +81,11 @@ const RADAR_RANGE_LABELS: Record<RadarRangeId, string> = {
   range2: "64km"
 };
 const VISIBLE_RADAR_RANGE_IDS: RadarRangeId[] = ["range0", "range1", "range2"];
+const RADAR_RANGE_IDS_BY_KM: Record<RadarRangeKm, RadarRangeId> = {
+  256: "range0",
+  128: "range1",
+  64: "range2"
+};
 const IMAGERY_TYPES: ImageryType[] = ["radar", "lightning"];
 const WEATHER_TITLE_MAX_FONT_SIZE = 40;
 const WEATHER_TITLE_MIN_FONT_SIZE = 24;
@@ -1105,9 +1112,13 @@ function parseImageryRangePaths(type: ImageryType, ranges: string[]): ImageryRan
 function applyImageryRanges(type: ImageryType, ranges: ImageryRangeImages[]): void {
   const item = IMAGERY[type];
   item.ranges = ranges;
-  item.selectedRangeId = item.selectedRangeId ?? "range2";
+  const defaultRangeId =
+    RADAR_RANGE_IDS_BY_KM[
+      state.settings?.defaultRadarRangeKm ?? DEFAULT_SETTINGS.defaultRadarRangeKm
+    ];
+  item.selectedRangeId = item.selectedRangeId ?? defaultRangeId;
   if (!selectedImageryRange(type)) {
-    item.selectedRangeId = ranges[0]?.id ?? "range2";
+    item.selectedRangeId = ranges[0]?.id ?? defaultRangeId;
   }
 
   const urls = currentImageryUrls(type);

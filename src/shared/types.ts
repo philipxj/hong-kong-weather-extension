@@ -2,6 +2,7 @@ import type { LocationId } from "./hk-locations";
 
 export type Language = "tc" | "en" | "sc";
 export type BadgeMode = "auto" | "temperature" | "warning" | "off";
+export type RadarRangeKm = 256 | 128 | 64;
 export type NotificationWarningCategory =
   | "rain-amber"
   | "rain-red"
@@ -31,6 +32,7 @@ export interface Settings {
   badgeMode: BadgeMode;
   location: LocationId;
   notifyRainNowcast: boolean;
+  defaultRadarRangeKm: RadarRangeKm;
   currentRefreshMinutes: number;
   warningCheckMinutes: number;
 }

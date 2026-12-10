@@ -40,6 +40,7 @@ import type {
   CurrentWeather,
   ForecastDay,
   Language,
+  RadarRangeKm,
   NotificationWarningCategory,
   RainNowcast,
   Settings,
@@ -117,6 +118,7 @@ export const DEFAULT_SETTINGS: Settings = {
   badgeMode: "auto",
   location: DEFAULT_LOCATION_ID,
   notifyRainNowcast: false,
+  defaultRadarRangeKm: 64,
   currentRefreshMinutes: 15,
   warningCheckMinutes: 5
 };
@@ -215,6 +217,9 @@ function normalizeSettings(settings: Partial<Settings> | undefined): Settings {
       settings?.notifyRainNowcast,
       DEFAULT_SETTINGS.notifyRainNowcast
     ),
+    defaultRadarRangeKm: isRadarRangeKm(settings?.defaultRadarRangeKm)
+      ? settings.defaultRadarRangeKm
+      : DEFAULT_SETTINGS.defaultRadarRangeKm,
     currentRefreshMinutes: refreshInterval(
       settings?.currentRefreshMinutes,
       10,
@@ -232,6 +237,10 @@ function normalizeSettings(settings: Partial<Settings> | undefined): Settings {
 
 function isLanguage(value: unknown): value is Language {
   return value === "tc" || value === "sc" || value === "en";
+}
+
+function isRadarRangeKm(value: unknown): value is RadarRangeKm {
+  return value === 256 || value === 128 || value === 64;
 }
 
 function booleanSetting(value: unknown, fallback: boolean): boolean {

@@ -25,6 +25,8 @@ interface OptionsCopy {
   currentRefreshMinutesDescription: string;
   dataSource: string;
   dataSourceValue: string;
+  defaultRadarRange: string;
+  defaultRadarRangeDescription: string;
   disclaimer: string;
   disclaimerValue: string;
   display: string;
@@ -111,6 +113,8 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     currentRefreshMinutesDescription: "控制現時氣溫、濕度及紫外線指數隔多久重新更新。",
     dataSource: "資料來源",
     dataSourceValue: "香港天文台開放數據",
+    defaultRadarRange: "預設雷達範圍",
+    defaultRadarRangeDescription: "打開彈出視窗時雷達及閃電圖預設顯示的範圍。",
     disclaimer: "免責聲明",
     disclaimerValue: "獨立工具，並非由香港天文台營運、認可或支持。",
     display: "顯示",
@@ -200,6 +204,8 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     currentRefreshMinutesDescription: "控制现时气温、湿度及紫外线指数隔多久重新更新。",
     dataSource: "资料来源",
     dataSourceValue: "香港天文台开放数据",
+    defaultRadarRange: "默认雷达范围",
+    defaultRadarRangeDescription: "打开弹出窗口时雷达及闪电图默认显示的范围。",
     disclaimer: "免责声明",
     disclaimerValue: "独立工具，并非由香港天文台营运、认可或支持。",
     display: "显示",
@@ -290,6 +296,9 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
       "Controls how often current temperature, humidity, and UV index refresh.",
     dataSource: "Data source",
     dataSourceValue: "Hong Kong Observatory Open Data",
+    defaultRadarRange: "Default radar range",
+    defaultRadarRangeDescription:
+      "The range the radar and lightning maps show when the popup opens.",
     disclaimer: "Disclaimer",
     disclaimerValue:
       "Independent utility. Not affiliated with or endorsed by the Hong Kong Observatory.",
