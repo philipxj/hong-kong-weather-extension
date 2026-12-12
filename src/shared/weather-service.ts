@@ -1766,7 +1766,7 @@ function notificationCopy(language: Language): {
 } {
   if (language === "en") {
     return {
-      defaultRainArea: "Near the Observatory",
+      defaultRainArea: "Near Tsim Sha Tsui",
       rainAreaSeparator: ": ",
       rainNowcastTitle: "Rain alert",
       testTitle: "Weather notification test",
@@ -1781,7 +1781,7 @@ function notificationCopy(language: Language): {
 
   if (language === "sc") {
     return {
-      defaultRainArea: "香港天文台一带",
+      defaultRainArea: "尖沙咀一带",
       rainAreaSeparator: "：",
       rainNowcastTitle: "降雨提示",
       testTitle: "天气通知测试",
@@ -1794,7 +1794,7 @@ function notificationCopy(language: Language): {
   }
 
   return {
-    defaultRainArea: "香港天文台一帶",
+    defaultRainArea: "尖沙咀一帶",
     rainAreaSeparator: "：",
     rainNowcastTitle: "降雨提示",
     testTitle: "天氣通知測試",

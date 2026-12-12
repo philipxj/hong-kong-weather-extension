@@ -102,16 +102,32 @@ describe("rain nowcast timing", () => {
     expect(msUntilRain(nowcast([0.2, 0.4, 0, 0]), NOW)).toBeNull();
   });
 
-  test("describes when rain arrives in each language", () => {
-    expect(formatRainNowcastSummary(nowcast([1, 0, 0, 0]), "tc", NOW)).toBe("30 分鐘內有雨");
-    expect(formatRainNowcastSummary(nowcast([0, 1, 0, 0]), "tc", NOW)).toBe("約 20 分鐘後有雨");
-    expect(formatRainNowcastSummary(nowcast([0, 0, 3, 0]), "sc", NOW)).toBe("约 50 分钟后有雨");
+  test("describes when rain arrives and how heavy in each language", () => {
+    expect(formatRainNowcastSummary(nowcast([1, 0, 0, 0]), "tc", NOW)).toBe("30 分鐘內有微雨");
+    expect(formatRainNowcastSummary(nowcast([0, 1, 0, 0]), "tc", NOW)).toBe("約 20 分鐘後有微雨");
+    expect(formatRainNowcastSummary(nowcast([0, 0, 3, 0]), "sc", NOW)).toBe("约 50 分钟后有中雨");
+    expect(formatRainNowcastSummary(nowcast([12, 0, 0, 0]), "en", NOW)).toBe(
+      "Heavy rain within 30 min"
+    );
     expect(formatRainNowcastSummary(nowcast([0, 0, 0, 12]), "en", NOW)).toBe(
-      "Rain in about 1.5 hours"
+      "Heavy rain in about 1.5 hours"
     );
     expect(formatRainNowcastSummary(nowcast([0, 0, 3, 0]), "en", NOW + 15 * MINUTE)).toBe(
-      "Rain in about 30 min"
+      "Moderate rain in about 30 min"
     );
+  });
+
+  test("says when the rain turns heavier", () => {
+    expect(formatRainNowcastSummary(nowcast([0, 1, 3, 12]), "tc", NOW)).toBe(
+      "約 20 分鐘後有微雨，16:18 起轉大雨"
+    );
+    expect(formatRainNowcastSummary(nowcast([1, 3, 1, 3]), "sc", NOW)).toBe(
+      "30 分钟内有微雨，15:18 起转中雨"
+    );
+    expect(formatRainNowcastSummary(nowcast([0, 1, 3, 12]), "en", NOW)).toBe(
+      "Light rain in about 20 min, heavy from 16:18"
+    );
+    expect(formatRainNowcastSummary(nowcast([12, 3, 1, 0]), "tc", NOW)).toBe("30 分鐘內有大雨");
   });
 
   test("has nothing to say when no rain is expected", () => {

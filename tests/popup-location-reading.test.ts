@@ -26,19 +26,13 @@ describe("popup location readings", () => {
     expect(currentTemperatureLabel(null, "en")).toBe("Temperature");
   });
 
-  test("builds the rain timeline with one bar per remaining half hour", () => {
-    expect(rainNowcastView(nowcast([0, 1.2, 3, 12]), "sha-tin", "tc", NOW)).toEqual({
-      levels: [0, 1, 2, 3],
-      text: "約 20 分鐘後有雨",
-      startLabel: "現在",
-      endLabel: "16:48"
-    });
-    expect(rainNowcastView(nowcast([2, 0, 0, 1]), "sha-tin", "en", NOW + 20 * 60_000)).toEqual({
-      levels: [0, 0, 1],
-      text: "Rain in about 1 hour",
-      startLabel: "Now",
-      endLabel: "16:48"
-    });
+  test("describes the coming rain in words", () => {
+    expect(rainNowcastView(nowcast([0, 1.2, 3, 12]), "sha-tin", "tc", NOW)).toBe(
+      "約 20 分鐘後有微雨，16:18 起轉大雨"
+    );
+    expect(rainNowcastView(nowcast([2, 0, 0, 1]), "sha-tin", "en", NOW + 20 * 60_000)).toBe(
+      "Light rain in about 1 hour"
+    );
   });
 
   test("shows nothing when no rain is expected", () => {
@@ -46,13 +40,13 @@ describe("popup location readings", () => {
     expect(rainNowcastView(nowcast([2, 0, 0, 0]), "sha-tin", "tc", NOW + 20 * 60_000)).toBeNull();
   });
 
-  test("names the Observatory area when no district is chosen", () => {
+  test("names the Tsim Sha Tsui area around the Observatory when no district is chosen", () => {
     expect(
       rainNowcastView(nowcast([0, 0, 1, 0], { locationId: "default" }), "default", "tc", NOW)
-    ).toMatchObject({ text: "天文台一帶：約 50 分鐘後有雨" });
+    ).toBe("尖沙咀一帶：約 50 分鐘後有微雨");
     expect(
       rainNowcastView(nowcast([0, 0, 1, 0], { locationId: "default" }), "default", "sc", NOW)
-    ).toMatchObject({ text: "天文台一带：约 50 分钟后有雨", startLabel: "现在" });
+    ).toBe("尖沙咀一带：约 50 分钟后有微雨");
   });
 
   test("hides the rain line when the nowcast is missing, stale or for another district", () => {

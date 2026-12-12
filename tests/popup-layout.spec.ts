@@ -28,7 +28,7 @@ interface LayoutScenario {
   activePanel?: ImageryPanelType;
   days?: [string, string][];
   lang?: string;
-  rainNowcast?: { levels: number[]; text: string; end?: string } | null;
+  rainNowcast?: string | null;
   readings?: [string, string][];
   scene?: string;
   warnings: string;
@@ -42,7 +42,7 @@ interface LayoutScenario {
 const scenarios: Array<LayoutScenario & { name: string }> = [
   {
     name: "two warnings",
-    rainNowcast: { levels: [0, 1, 2, 0], text: "約 30 分鐘後有雨" },
+    rainNowcast: "約 30 分鐘後有微雨，16:18 起轉中雨",
     warnings: `
       <button class="warning-signal warning-signal-thunderstorm"><img class="warning-signal-icon" src="${ICON}" alt="雷暴警告"></button>
       <button class="warning-signal warning-signal-rain-amber"><img class="warning-signal-icon" src="${ICON}" alt="黃色暴雨警告信號"></button>
@@ -51,7 +51,7 @@ const scenarios: Array<LayoutScenario & { name: string }> = [
   },
   {
     name: "four warnings",
-    rainNowcast: { levels: [3, 3, 2, 1], text: "30 分鐘內有雨" },
+    rainNowcast: "30 分鐘內有大雨",
     warnings: `
       <button class="warning-signal warning-signal-rain-black"><img class="warning-signal-icon" src="${ICON}" alt="黑色暴雨警告信號"></button>
       <button class="warning-signal warning-signal-landslip"><img class="warning-signal-icon" src="${ICON}" alt="山泥傾瀉警告"></button>
@@ -62,7 +62,7 @@ const scenarios: Array<LayoutScenario & { name: string }> = [
   },
   {
     name: "no warnings and no special tips",
-    rainNowcast: { levels: [0, 0, 1, 2], text: "天文台一帶：約 1 小時後有雨" },
+    rainNowcast: "尖沙咀一帶：約 20 分鐘後有微雨，16:18 起轉大雨",
     warnings: `<div class="warning-signal-empty">沒有警告信號</div>`,
     special: null
   },
@@ -75,7 +75,7 @@ const scenarios: Array<LayoutScenario & { name: string }> = [
   },
   {
     name: "long special weather tip",
-    rainNowcast: { levels: [0, 0, 1, 1], text: "約 1 小時後有雨" },
+    rainNowcast: "約 1 小時後有微雨",
     warnings: `
       <button class="warning-signal warning-signal-thunderstorm"><img class="warning-signal-icon" src="${ICON}" alt="雷暴警告"></button>
       <button class="warning-signal warning-signal-rain-amber"><img class="warning-signal-icon" src="${ICON}" alt="黃色暴雨警告信號"></button>
@@ -86,7 +86,7 @@ const scenarios: Array<LayoutScenario & { name: string }> = [
     name: "English district temperature and rain nowcast",
     lang: "en",
     title: "Heavy Rain",
-    rainNowcast: { levels: [0, 0, 0, 3], text: "Near HKO: Rain in about 1.5 hours" },
+    rainNowcast: "Near Tsim Sha Tsui: Light rain in about 20 min, heavy from 16:18",
     readings: [
       ["Central & Western temp", "24°"],
       ["Humidity", "94%"],
@@ -392,18 +392,8 @@ test.describe("popup layout", () => {
           tropicalCycloneTrack: optionalRect(".tropical-cyclone-track"),
           warning: rect(".warning-signal-row"),
           rainNowcast: optionalRect(".rain-nowcast:not([hidden])"),
-          rainNowcastBarCount: document.querySelectorAll(
-            ".rain-nowcast:not([hidden]) .rain-nowcast-bar"
-          ).length,
-          rainNowcastBarsInside: allInside(".rain-nowcast", ".rain-nowcast-bar"),
-          rainNowcastTimesInside: allInside(".rain-nowcast", ".rain-nowcast-time"),
-          rainNowcastBarHeights: [
-            ...document.querySelectorAll<HTMLElement>(
-              ".rain-nowcast:not([hidden]) .rain-nowcast-bar"
-            )
-          ].map((bar) => bar.getBoundingClientRect().height),
           rainNowcastTextFits: (() => {
-            const text = document.querySelector<HTMLElement>(".rain-nowcast-text");
+            const text = document.querySelector<HTMLElement>(".rain-nowcast");
             return text ? text.scrollWidth <= text.clientWidth + 1 : true;
           })(),
           currentTempLabelFits: (() => {
@@ -439,11 +429,6 @@ test.describe("popup layout", () => {
       expect(overlaps(layout.currentTemp, layout.humidityReading)).toBe(false);
       if (scenario.rainNowcast) {
         if (!layout.rainNowcast) throw new Error("Missing rain nowcast line");
-        expect(layout.rainNowcastBarCount).toBe(4);
-        expect(layout.rainNowcastBarsInside).toBe(true);
-        expect(layout.rainNowcastTimesInside).toBe(true);
-        // A dry half hour is a visible grey slot on the timeline, not a missing bar.
-        expect(layout.rainNowcastBarHeights.every((height) => height >= 5)).toBe(true);
         expect(layout.rainNowcastTextFits).toBe(true);
         expect(layout.rainNowcast.left).toBeGreaterThanOrEqual(layout.current.left);
         expect(layout.rainNowcast.right).toBeLessThanOrEqual(layout.current.right - 12);
@@ -1623,7 +1608,7 @@ async function fixtureHtml({
               <div class="legacy-readings">
                 ${readings.map(([label, value], index) => `<div class="legacy-reading${index === 2 ? " legacy-reading-uv" : ""}"><span>${label}</span><strong>${value}</strong></div>`).join("")}
               </div>
-              <div class="rain-nowcast"${rainNowcast ? "" : " hidden"}><span class="rain-nowcast-text">${rainNowcast?.text ?? ""}</span><span class="rain-nowcast-timeline" aria-hidden="true"><span class="rain-nowcast-time">${lang === "en" ? "Now" : "現在"}</span><span class="rain-nowcast-bars">${(rainNowcast?.levels ?? []).map((level) => `<span class="rain-nowcast-bar" data-level="${level}"></span>`).join("")}</span><span class="rain-nowcast-time">${rainNowcast?.end ?? "16:48"}</span></span></div>
+              <div class="rain-nowcast"${rainNowcast ? "" : " hidden"}>${rainNowcast ?? ""}</div>
               <div class="warning-signal-row">${warnings}</div>
             </section>
             <button class="special-weather-card"${special === null ? " hidden" : ""}><div class="special-weather-title">${specialTitle}</div><div class="special-weather-content">${special ?? ""}</div></button>

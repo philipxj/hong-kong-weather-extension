@@ -142,44 +142,81 @@ export function rainNowcastDownloadIsFresh(
   return Number.isFinite(fetchedAt) && fetchedAt <= now && now - fetchedAt <= ttlMs;
 }
 
+type RainLevel = 1 | 2 | 3;
+
 const SUMMARY: Record<
   Language,
   {
-    now: string;
-    minutes: (value: number) => string;
-    hours: (value: number) => string;
+    level: Record<RainLevel, string>;
+    now: (rain: string) => string;
+    minutes: (rain: string, value: number) => string;
+    hours: (rain: string, value: number) => string;
+    heavier: (time: string, rain: string) => string;
   }
 > = {
   tc: {
-    now: "30 分鐘內有雨",
-    minutes: (value) => `約 ${value} 分鐘後有雨`,
-    hours: (value) => `約 ${value} 小時後有雨`
+    level: { 1: "微雨", 2: "中雨", 3: "大雨" },
+    now: (rain) => `30 分鐘內有${rain}`,
+    minutes: (rain, value) => `約 ${value} 分鐘後有${rain}`,
+    hours: (rain, value) => `約 ${value} 小時後有${rain}`,
+    heavier: (time, rain) => `，${time} 起轉${rain}`
   },
   sc: {
-    now: "30 分钟内有雨",
-    minutes: (value) => `约 ${value} 分钟后有雨`,
-    hours: (value) => `约 ${value} 小时后有雨`
+    level: { 1: "微雨", 2: "中雨", 3: "大雨" },
+    now: (rain) => `30 分钟内有${rain}`,
+    minutes: (rain, value) => `约 ${value} 分钟后有${rain}`,
+    hours: (rain, value) => `约 ${value} 小时后有${rain}`,
+    heavier: (time, rain) => `，${time} 起转${rain}`
   },
   en: {
-    now: "Rain within 30 min",
-    minutes: (value) => `Rain in about ${value} min`,
-    hours: (value) => `Rain in about ${value} ${value === 1 ? "hour" : "hours"}`
+    level: { 1: "light", 2: "moderate", 3: "heavy" },
+    now: (rain) => `${capitalize(rain)} rain within 30 min`,
+    minutes: (rain, value) => `${capitalize(rain)} rain in about ${value} min`,
+    hours: (rain, value) =>
+      `${capitalize(rain)} rain in about ${value} ${value === 1 ? "hour" : "hours"}`,
+    heavier: (time, rain) => `, ${rain} from ${time}`
   }
 };
 
-/** When rain arrives, or null when the remaining half hours stay dry. */
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Hong Kong clock time ("16:18") a half-hour step starts. */
+function stepStartClock(step: RainNowcastStep): string {
+  const start = hkoTimestampToEpoch(step.endTime) - HALF_HOUR_MS;
+  return new Date(start + 8 * 60 * 60_000).toISOString().slice(11, 16);
+}
+
+/**
+ * When rain arrives and how heavy, plus when it turns heavier if a later half hour is wetter,
+ * or null when the remaining half hours stay dry.
+ */
 export function formatRainNowcastSummary(
   nowcast: Pick<RainNowcast, "steps">,
   language: Language,
   now: number
 ): string | null {
   const copy = SUMMARY[language];
+  const steps = upcomingRainNowcastSteps(nowcast, now);
+  const firstWet = steps.findIndex((step) => rainNowcastLevel(step.rainfallMm) > 0);
   const waitMs = msUntilRain(nowcast, now);
-  if (waitMs == null) return null;
+  const first = steps[firstWet];
+  if (!first || waitMs == null) return null;
+  const firstLevel = rainNowcastLevel(first.rainfallMm) as RainLevel;
+  const rain = copy.level[firstLevel];
   const minutes = Math.round(waitMs / 600_000) * 10;
-  if (minutes < 10) return copy.now;
-  if (minutes < 60) return copy.minutes(minutes);
-  return copy.hours(Math.round(minutes / 30) / 2);
+  const arrival =
+    minutes < 10
+      ? copy.now(rain)
+      : minutes < 60
+        ? copy.minutes(rain, minutes)
+        : copy.hours(rain, Math.round(minutes / 30) / 2);
+  const later = steps.slice(firstWet + 1);
+  const peak = Math.max(0, ...later.map((step) => rainNowcastLevel(step.rainfallMm)));
+  const peakStep = later.find((step) => rainNowcastLevel(step.rainfallMm) === peak);
+  if (peak <= firstLevel || !peakStep) return arrival;
+  return arrival + copy.heavier(stepStartClock(peakStep), copy.level[peak as RainLevel]);
 }
 
 /**

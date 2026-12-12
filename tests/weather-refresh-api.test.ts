@@ -804,7 +804,7 @@ describe("weather refresh API usage", () => {
     expect(mockState.notifications).toHaveLength(1);
     expect(notificationAt(0)).toMatchObject({
       title: "降雨提示",
-      message: "沙田：約 20 分鐘後有雨"
+      message: "沙田：約 20 分鐘後有微雨，15:48 起轉中雨"
     });
   });
 
@@ -838,7 +838,7 @@ describe("weather refresh API usage", () => {
     expect(mockState.notifications).toHaveLength(0);
   });
 
-  test("names the Observatory area in rain notifications without a chosen district", async () => {
+  test("names the Tsim Sha Tsui area in rain notifications without a chosen district", async () => {
     vi.useFakeTimers({ now: Date.parse("2026-12-03T07:00:00.000Z"), toFake: ["Date"] });
     const settings = { ...DEFAULT_SETTINGS, language: "en" as const, notifyRainNowcast: true };
     mockState.sync.settings = settings;
@@ -854,7 +854,7 @@ describe("weather refresh API usage", () => {
 
     expect(notificationAt(0)).toMatchObject({
       title: "Rain alert",
-      message: "Near the Observatory: Rain within 30 min"
+      message: "Near Tsim Sha Tsui: Light rain within 30 min"
     });
   });
 

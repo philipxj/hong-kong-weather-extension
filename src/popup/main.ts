@@ -33,7 +33,7 @@ import { loadImageryProgressively } from "./imagery-loader";
 import { selectImagerySnapshots } from "./imagery-snapshots";
 import { sidePanelFullTitle, sidePanelTabTitle } from "./imagery-tabs";
 import { compactRadarRangeLabel } from "./radar-range-label";
-import { currentTemperatureLabel, rainNowcastView, type RainNowcastView } from "./location-reading";
+import { currentTemperatureLabel, rainNowcastView } from "./location-reading";
 import { DEFAULT_LOCATION_ID, selectLocationTemperature } from "../shared/hk-locations";
 
 type WarningSignalClass = WeatherWarning["type"];
@@ -252,10 +252,6 @@ const els = {
   topSummary: query<HTMLElement>("#top-summary"),
   labelCurrentTemp: query<HTMLElement>("#label-current-temp"),
   rainNowcast: query<HTMLElement>("#rain-nowcast"),
-  rainNowcastBars: query<HTMLElement>("#rain-nowcast-bars"),
-  rainNowcastText: query<HTMLElement>("#rain-nowcast-text"),
-  rainNowcastStart: query<HTMLElement>("#rain-nowcast-start"),
-  rainNowcastEnd: query<HTMLElement>("#rain-nowcast-end"),
   labelHumidity: query<HTMLElement>("#label-humidity"),
   labelUv: query<HTMLElement>("#label-uv"),
   warningCount: query<HTMLElement>("#warning-count"),
@@ -528,19 +524,9 @@ function render(): void {
   void runImageryLoad("popup-imagery", loadImagery);
 }
 
-function renderRainNowcast(view: RainNowcastView | null): void {
-  els.rainNowcast.hidden = !view;
-  els.rainNowcastText.textContent = view?.text ?? "";
-  els.rainNowcastStart.textContent = view?.startLabel ?? "";
-  els.rainNowcastEnd.textContent = view?.endLabel ?? "";
-  els.rainNowcastBars.replaceChildren(
-    ...(view?.levels ?? []).map((level) => {
-      const bar = document.createElement("span");
-      bar.className = "rain-nowcast-bar";
-      bar.dataset.level = String(level);
-      return bar;
-    })
-  );
+function renderRainNowcast(text: string | null): void {
+  els.rainNowcast.hidden = !text;
+  els.rainNowcast.textContent = text ?? "";
 }
 
 function renderWarningSignals(warnings: WeatherWarning[]): void {
