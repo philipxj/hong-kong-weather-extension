@@ -171,9 +171,9 @@ const SUMMARY: Record<
   en: {
     level: { 1: "light", 2: "moderate", 3: "heavy" },
     now: (rain) => `${capitalize(rain)} rain within 30 min`,
-    minutes: (rain, value) => `${capitalize(rain)} rain in about ${value} min`,
+    minutes: (rain, value) => `${capitalize(rain)} rain in ~${value} min`,
     hours: (rain, value) =>
-      `${capitalize(rain)} rain in about ${value} ${value === 1 ? "hour" : "hours"}`,
+      `${capitalize(rain)} rain in ~${value} ${value === 1 ? "hour" : "hours"}`,
     heavier: (time, rain) => `, ${rain} from ${time}`
   }
 };

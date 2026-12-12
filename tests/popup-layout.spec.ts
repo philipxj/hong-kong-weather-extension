@@ -86,7 +86,7 @@ const scenarios: Array<LayoutScenario & { name: string }> = [
     name: "English district temperature and rain nowcast",
     lang: "en",
     title: "Heavy Rain",
-    rainNowcast: "Near Tsim Sha Tsui: Light rain in about 20 min, heavy from 16:18",
+    rainNowcast: "Near Tsim Sha Tsui: Moderate rain in ~50 min, heavy from 16:18",
     readings: [
       ["Central & Western temp", "24°"],
       ["Humidity", "94%"],

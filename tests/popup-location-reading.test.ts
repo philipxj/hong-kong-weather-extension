@@ -31,7 +31,7 @@ describe("popup location readings", () => {
       "約 20 分鐘後有微雨，16:18 起轉大雨"
     );
     expect(rainNowcastView(nowcast([2, 0, 0, 1]), "sha-tin", "en", NOW + 20 * 60_000)).toBe(
-      "Light rain in about 1 hour"
+      "Light rain in ~1 hour"
     );
   });
 

@@ -110,10 +110,10 @@ describe("rain nowcast timing", () => {
       "Heavy rain within 30 min"
     );
     expect(formatRainNowcastSummary(nowcast([0, 0, 0, 12]), "en", NOW)).toBe(
-      "Heavy rain in about 1.5 hours"
+      "Heavy rain in ~1.5 hours"
     );
     expect(formatRainNowcastSummary(nowcast([0, 0, 3, 0]), "en", NOW + 15 * MINUTE)).toBe(
-      "Moderate rain in about 30 min"
+      "Moderate rain in ~30 min"
     );
   });
 
@@ -125,7 +125,7 @@ describe("rain nowcast timing", () => {
       "30 分钟内有微雨，15:18 起转中雨"
     );
     expect(formatRainNowcastSummary(nowcast([0, 1, 3, 12]), "en", NOW)).toBe(
-      "Light rain in about 20 min, heavy from 16:18"
+      "Light rain in ~20 min, heavy from 16:18"
     );
     expect(formatRainNowcastSummary(nowcast([12, 3, 1, 0]), "tc", NOW)).toBe("30 分鐘內有大雨");
   });
