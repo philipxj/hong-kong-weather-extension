@@ -256,9 +256,10 @@ export function shouldNotifyRainNowcast(
 }
 
 /**
- * Whether `next` belongs to a wet spell that already had an alert: the previous run was alerted,
- * is under an hour old, and its rain runs into the next run's rain with at most one dry half
- * hour between. A later shower after a longer dry gap is a new spell and alerts again.
+ * Whether `next` belongs to the wet spell that already had an alert: the previous run was
+ * alerted, is under an hour old, and the next run's rain starts within one dry half hour of the
+ * end of the previous run's first wet spell (the one it alerted for). A later shower after a
+ * longer dry gap is a new spell and alerts again, even if the previous run already showed it.
  */
 export function continuesAlertedSpell(
   previous: RainNowcast | null | undefined,
@@ -268,11 +269,26 @@ export function continuesAlertedSpell(
   if (previous?.alerted !== true) return false;
   if (!rainNowcastIsCurrent(previous, next.locationId, now, NOTIFICATION_MEMORY_MS)) return false;
   const nextRainStartsAt = firstWetEnd(upcomingRainNowcastSteps(next, now)) - HALF_HOUR_MS;
-  const previousWetEnds = previous.steps
-    .filter((step) => step.rainfallMm >= RAIN_THRESHOLD_MM)
-    .map((step) => hkoTimestampToEpoch(step.endTime));
-  if (!Number.isFinite(nextRainStartsAt) || !previousWetEnds.length) return false;
-  return nextRainStartsAt <= Math.max(...previousWetEnds) + HALF_HOUR_MS;
+  const alertedSpellEnd = firstWetSpellEnd(
+    upcomingRainNowcastSteps(previous, Date.parse(previous.fetchedAt))
+  );
+  if (!Number.isFinite(nextRainStartsAt) || !Number.isFinite(alertedSpellEnd)) return false;
+  return nextRainStartsAt <= alertedSpellEnd + HALF_HOUR_MS;
+}
+
+/** End of the first wet spell, which runs on across at most one dry half hour. */
+function firstWetSpellEnd(steps: RainNowcastStep[]): number {
+  let end = Number.NaN;
+  let dryRun = 0;
+  for (const step of steps) {
+    if (step.rainfallMm >= RAIN_THRESHOLD_MM) {
+      end = hkoTimestampToEpoch(step.endTime);
+      dryRun = 0;
+    } else if (Number.isFinite(end) && ++dryRun > 1) {
+      break;
+    }
+  }
+  return end;
 }
 
 function firstWetEnd(steps: RainNowcastStep[]): number {

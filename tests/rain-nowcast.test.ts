@@ -233,6 +233,27 @@ describe("rain nowcast notifications", () => {
     expect(shouldNotifyRainNowcast(alertedEarly, nowcast([0, 0, 0, 1]), NOW)).toBe(true);
   });
 
+  test("only the alerted first spell suppresses, not a later shower in the same run", () => {
+    // The earlier run alerted for the 15:00 shower; its 16:18 shower was a separate spell.
+    const alertedTwoShowers = nowcast([1, 0, 0, 1], { alerted: true });
+    expect(shouldNotifyRainNowcast(alertedTwoShowers, nowcast([0, 0, 0, 1]), NOW)).toBe(true);
+    expect(continuesAlertedSpell(alertedTwoShowers, nowcast([0, 0, 0, 1]), NOW)).toBe(false);
+    // One dry half hour inside a spell still belongs to it.
+    const alertedWithBreak = nowcast([1, 0, 1, 0], { alerted: true });
+    expect(shouldNotifyRainNowcast(alertedWithBreak, nowcast([0, 0, 1, 0]), NOW)).toBe(false);
+  });
+
+  test("ignores wet half hours the earlier run already had behind it", () => {
+    // Fetched at 15:20, the 14:48-15:18 shower was over; the alert was for the 16:18 one.
+    const fetchedLate = nowcast([1, 0, 0, 1], {
+      alerted: true,
+      fetchedAt: new Date(NOW + 20 * MINUTE).toISOString()
+    });
+    expect(shouldNotifyRainNowcast(fetchedLate, nowcast([0, 0, 0, 1]), NOW + 25 * MINUTE)).toBe(
+      false
+    );
+  });
+
   test("alerts for a wet spell that was cached before any alert was sent", () => {
     expect(shouldNotifyRainNowcast(nowcast([1, 0], { alerted: false }), nowcast([0, 1]), NOW)).toBe(
       true
