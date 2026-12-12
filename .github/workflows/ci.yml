@@ -1,13 +1,24 @@
 name: CI
 
-# Automatic CI temporarily disabled on 2026-08-03 to conserve GitHub Actions minutes.
-# Run manually from the Actions tab only when needed.
+# The repository is public, so standard GitHub-hosted runners cost no Actions minutes.
 on:
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same PR or branch cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@v7
