@@ -24,31 +24,26 @@ on:
         default: false
         type: boolean
 
+# Store credentials never reach the job that installs npm dependencies and runs tests, because
+# a compromised dependency's install or test code could read them. The upload job runs only this
+# repository's own scripts, which use Node built-in modules, so it needs no npm install.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  draft-upload:
+  package:
     runs-on: ubuntu-latest
-    env:
-      CHROME_EXTENSION_ID: ${{ vars.CHROME_EXTENSION_ID || secrets.CHROME_EXTENSION_ID }}
-      CHROME_PUBLISHER_ID: ${{ vars.CHROME_PUBLISHER_ID || secrets.CHROME_PUBLISHER_ID }}
-      CHROME_CLIENT_ID: ${{ vars.CHROME_CLIENT_ID || secrets.CHROME_CLIENT_ID }}
-      CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
-      CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
-      CHROME_SUBMIT_REVIEW: ${{ inputs.submit_chrome && 'true' || 'false' }}
-      EDGE_PRODUCT_ID: ${{ vars.EDGE_PRODUCT_ID || secrets.EDGE_PRODUCT_ID }}
-      EDGE_CLIENT_ID: ${{ vars.EDGE_CLIENT_ID || secrets.EDGE_CLIENT_ID }}
-      EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
-      EDGE_SUBMIT_REVIEW: ${{ inputs.upload_edge && 'true' || 'false' }}
-      FIREFOX_ADDON_ID: ${{ vars.FIREFOX_ADDON_ID || secrets.FIREFOX_ADDON_ID }}
-      FIREFOX_JWT_ISSUER: ${{ vars.FIREFOX_JWT_ISSUER || secrets.FIREFOX_JWT_ISSUER }}
-      FIREFOX_JWT_SECRET: ${{ secrets.FIREFOX_JWT_SECRET }}
-      FIREFOX_LICENSE: ${{ vars.FIREFOX_LICENSE || 'MIT' }}
-      FIREFOX_SUBMISSION_NOTES: ${{ vars.FIREFOX_SUBMISSION_NOTES || 'Submitted by release workflow. See docs/amo-source-build.md for reproducible build instructions.' }}
+    permissions:
+      contents: read
+    outputs:
+      chromium_zip: ${{ steps.package.outputs.zip_name }}
+      firefox_zip: ${{ steps.package_firefox.outputs.zip_name }}
+      source_zip: ${{ steps.package_source.outputs.zip_name }}
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
@@ -68,6 +63,7 @@ jobs:
           ZIP_PATH="$(tail -n 1 package.log)"
           test -f "$ZIP_PATH"
           echo "zip_path=${ZIP_PATH}" >> "$GITHUB_OUTPUT"
+          echo "zip_name=$(basename "$ZIP_PATH")" >> "$GITHUB_OUTPUT"
           unzip -Z1 "$ZIP_PATH" | sed -n '1,40p'
           unzip -Z1 "$ZIP_PATH" | grep -qx 'manifest.json'
 
@@ -86,6 +82,7 @@ jobs:
           FIREFOX_ZIP_PATH="$(tail -n 1 package-firefox.log)"
           test -f "$FIREFOX_ZIP_PATH"
           echo "zip_path=${FIREFOX_ZIP_PATH}" >> "$GITHUB_OUTPUT"
+          echo "zip_name=$(basename "$FIREFOX_ZIP_PATH")" >> "$GITHUB_OUTPUT"
           unzip -Z1 "$FIREFOX_ZIP_PATH" | sed -n '1,40p'
           unzip -Z1 "$FIREFOX_ZIP_PATH" | grep -qx 'manifest.json'
 
@@ -97,6 +94,7 @@ jobs:
           SOURCE_ZIP_PATH="$(tail -n 1 package-source.log)"
           test -f "$SOURCE_ZIP_PATH"
           echo "zip_path=${SOURCE_ZIP_PATH}" >> "$GITHUB_OUTPUT"
+          echo "zip_name=$(basename "$SOURCE_ZIP_PATH")" >> "$GITHUB_OUTPUT"
           unzip -Z1 "$SOURCE_ZIP_PATH" | sed -n '1,40p'
           unzip -Z1 "$SOURCE_ZIP_PATH" | grep -qx 'package.json'
 
@@ -110,15 +108,60 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  upload:
+    needs: package
+    if: ${{ inputs.upload_chrome || inputs.upload_edge || inputs.upload_firefox }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      CHROME_ZIP: release/${{ needs.package.outputs.chromium_zip }}
+      FIREFOX_ZIP: release/${{ needs.package.outputs.firefox_zip }}
+      SOURCE_ZIP: release/${{ needs.package.outputs.source_zip }}
+      CHROME_EXTENSION_ID: ${{ vars.CHROME_EXTENSION_ID || secrets.CHROME_EXTENSION_ID }}
+      CHROME_PUBLISHER_ID: ${{ vars.CHROME_PUBLISHER_ID || secrets.CHROME_PUBLISHER_ID }}
+      CHROME_CLIENT_ID: ${{ vars.CHROME_CLIENT_ID || secrets.CHROME_CLIENT_ID }}
+      CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+      CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+      CHROME_SUBMIT_REVIEW: ${{ inputs.submit_chrome && 'true' || 'false' }}
+      EDGE_PRODUCT_ID: ${{ vars.EDGE_PRODUCT_ID || secrets.EDGE_PRODUCT_ID }}
+      EDGE_CLIENT_ID: ${{ vars.EDGE_CLIENT_ID || secrets.EDGE_CLIENT_ID }}
+      EDGE_API_KEY: ${{ secrets.EDGE_API_KEY }}
+      EDGE_SUBMIT_REVIEW: ${{ inputs.upload_edge && 'true' || 'false' }}
+      FIREFOX_ADDON_ID: ${{ vars.FIREFOX_ADDON_ID || secrets.FIREFOX_ADDON_ID }}
+      FIREFOX_JWT_ISSUER: ${{ vars.FIREFOX_JWT_ISSUER || secrets.FIREFOX_JWT_ISSUER }}
+      FIREFOX_JWT_SECRET: ${{ secrets.FIREFOX_JWT_SECRET }}
+      FIREFOX_LICENSE: ${{ vars.FIREFOX_LICENSE || 'MIT' }}
+      FIREFOX_SUBMISSION_NOTES: ${{ vars.FIREFOX_SUBMISSION_NOTES || 'Submitted by release workflow. See docs/amo-source-build.md for reproducible build instructions.' }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: chromium-extension-package
+          path: release
+
+      - uses: actions/download-artifact@v8
+        if: ${{ inputs.upload_firefox }}
+        with:
+          name: firefox-extension-package
+          path: release
+
       - name: Sync GitHub Release
-        if: ${{ inputs.upload_chrome || inputs.upload_edge || inputs.upload_firefox }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/sync-github-release.mjs "${{ steps.package.outputs.zip_path }}"
+        run: node scripts/sync-github-release.mjs "$CHROME_ZIP"
 
       - name: Upload Chrome Web Store draft
         if: ${{ inputs.upload_chrome && env.CHROME_EXTENSION_ID != '' && env.CHROME_PUBLISHER_ID != '' && env.CHROME_CLIENT_ID != '' && env.CHROME_CLIENT_SECRET != '' && env.CHROME_REFRESH_TOKEN != '' }}
-        run: node scripts/upload-chrome-draft.mjs "${{ steps.package.outputs.zip_path }}"
+        run: node scripts/upload-chrome-draft.mjs "$CHROME_ZIP"
 
       - name: Skip Chrome Web Store draft upload
         if: ${{ !inputs.upload_chrome || env.CHROME_EXTENSION_ID == '' || env.CHROME_PUBLISHER_ID == '' || env.CHROME_CLIENT_ID == '' || env.CHROME_CLIENT_SECRET == '' || env.CHROME_REFRESH_TOKEN == '' }}
@@ -126,7 +169,7 @@ jobs:
 
       - name: Upload Microsoft Edge Add-ons draft
         if: ${{ inputs.upload_edge && env.EDGE_PRODUCT_ID != '' && env.EDGE_CLIENT_ID != '' && env.EDGE_API_KEY != '' }}
-        run: node scripts/upload-edge-draft.mjs "${{ steps.package.outputs.zip_path }}"
+        run: node scripts/upload-edge-draft.mjs "$CHROME_ZIP"
 
       - name: Skip Microsoft Edge Add-ons draft upload
         if: ${{ !inputs.upload_edge || env.EDGE_PRODUCT_ID == '' || env.EDGE_CLIENT_ID == '' || env.EDGE_API_KEY == '' }}
@@ -134,7 +177,7 @@ jobs:
 
       - name: Upload Firefox Add-ons draft
         if: ${{ inputs.upload_firefox && env.FIREFOX_ADDON_ID != '' && env.FIREFOX_JWT_ISSUER != '' && env.FIREFOX_JWT_SECRET != '' }}
-        run: node scripts/upload-firefox-draft.mjs "${{ steps.package_firefox.outputs.zip_path }}" "${{ steps.package_source.outputs.zip_path }}"
+        run: node scripts/upload-firefox-draft.mjs "$FIREFOX_ZIP" "$SOURCE_ZIP"
 
       - name: Skip Firefox Add-ons draft upload
         if: ${{ !inputs.upload_firefox || env.FIREFOX_ADDON_ID == '' || env.FIREFOX_JWT_ISSUER == '' || env.FIREFOX_JWT_SECRET == '' }}

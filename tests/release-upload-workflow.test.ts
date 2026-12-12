@@ -1,7 +1,37 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, test } from "vitest";
 
+function jobSection(workflow: string, job: string): string {
+  const start = workflow.indexOf(`\n  ${job}:\n`);
+  if (start < 0) throw new Error(`Missing job ${job}`);
+  const next = workflow.slice(start + 1).search(/\n {2}[a-z][a-z-]*:\n/);
+  return next < 0 ? workflow.slice(start) : workflow.slice(start, start + 1 + next);
+}
+
 describe("Release Upload workflow", () => {
+  test("keeps store credentials away from dependency install, tests and packaging", async () => {
+    const workflow = await readFile(
+      new URL("../.github/workflows/release-upload.yml", import.meta.url),
+      "utf8"
+    );
+    const build = jobSection(workflow, "package");
+    const upload = jobSection(workflow, "upload");
+
+    // Package scripts from npm dependencies run here, so no secret and no write token.
+    expect(build).toContain("run: npm ci");
+    expect(build).toContain("run: npm test");
+    expect(build).toContain("contents: read");
+    expect(build).not.toContain("secrets.");
+    expect(build).not.toContain("contents: write");
+    expect(workflow.split("\njobs:")[0]).not.toContain("secrets.");
+
+    // Only the repository's own Node scripts (built-in modules only) see the credentials.
+    expect(upload).toContain("needs: package");
+    expect(upload).toContain("secrets.CHROME_REFRESH_TOKEN");
+    expect(upload).toContain("contents: write");
+    expect(upload).not.toMatch(/\bnpm |\bnpx /);
+  });
+
   test("syncs GitHub Releases before store uploads are submitted", async () => {
     const workflow = await readFile(
       new URL("../.github/workflows/release-upload.yml", import.meta.url),

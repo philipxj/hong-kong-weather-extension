@@ -14,6 +14,14 @@ person running the workflow explicitly enables the Chrome or Edge upload input
 or Firefox upload input and that repository has its own matching credentials
 configured.
 
+The workflow has two jobs. The `package` job installs npm dependencies, runs
+`npm test` and builds the zips with no store credentials and a read-only token,
+so a compromised dependency cannot read them. The `upload` job runs only when an
+upload input is enabled. It downloads those zips and runs only this
+repository's own upload scripts, which use Node built-in modules, so it never
+installs npm packages. Store credentials and the release-writing token exist
+only in that job.
+
 ## Package
 
 Build and create a Chromium MV3 zip locally:
