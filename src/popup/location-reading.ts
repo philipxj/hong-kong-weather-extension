@@ -25,11 +25,17 @@ const OBSERVATORY_AREA_PREFIX: Record<Language, string> = {
   en: "Near HKO: "
 };
 
+const NOW_LABEL: Record<Language, string> = { tc: "現在", sc: "现在", en: "Now" };
+
 export interface RainNowcastView {
   levels: number[];
   text: string;
+  startLabel: string;
+  /** Hong Kong clock time the last bar ends, e.g. "16:48". */
+  endLabel: string;
 }
 
+/** The rain timeline, or null when it would say nothing useful: no current nowcast, or no rain. */
 export function rainNowcastView(
   nowcast: RainNowcast | null | undefined,
   locationId: LocationId,
@@ -37,9 +43,15 @@ export function rainNowcastView(
   now: number
 ): RainNowcastView | null {
   if (!rainNowcastIsCurrent(nowcast, locationId, now)) return null;
+  const summary = formatRainNowcastSummary(nowcast, language, now);
+  if (!summary) return null;
+  const steps = upcomingRainNowcastSteps(nowcast, now);
+  const lastEnd = steps.at(-1)?.endTime ?? "";
   const prefix = locationId === DEFAULT_LOCATION_ID ? OBSERVATORY_AREA_PREFIX[language] : "";
   return {
-    levels: upcomingRainNowcastSteps(nowcast, now).map((step) => rainNowcastLevel(step.rainfallMm)),
-    text: `${prefix}${formatRainNowcastSummary(nowcast, language, now)}`
+    levels: steps.map((step) => rainNowcastLevel(step.rainfallMm)),
+    text: `${prefix}${summary}`,
+    startLabel: NOW_LABEL[language],
+    endLabel: `${lastEnd.slice(8, 10)}:${lastEnd.slice(10, 12)}`
   };
 }

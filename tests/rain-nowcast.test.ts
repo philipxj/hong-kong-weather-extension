@@ -103,9 +103,6 @@ describe("rain nowcast timing", () => {
   });
 
   test("describes when rain arrives in each language", () => {
-    expect(formatRainNowcastSummary(nowcast([0, 0, 0, 0]), "tc", NOW)).toBe(
-      "預計未來 1.5 小時沒有雨"
-    );
     expect(formatRainNowcastSummary(nowcast([1, 0, 0, 0]), "tc", NOW)).toBe("30 分鐘內有雨");
     expect(formatRainNowcastSummary(nowcast([0, 1, 0, 0]), "tc", NOW)).toBe("約 20 分鐘後有雨");
     expect(formatRainNowcastSummary(nowcast([0, 0, 3, 0]), "sc", NOW)).toBe("约 50 分钟后有雨");
@@ -115,25 +112,11 @@ describe("rain nowcast timing", () => {
     expect(formatRainNowcastSummary(nowcast([0, 0, 3, 0]), "en", NOW + 15 * MINUTE)).toBe(
       "Rain in about 30 min"
     );
-    expect(formatRainNowcastSummary(nowcast([0, 0, 0, 0]), "en", NOW)).toBe(
-      "No rain expected in the next 1.5 hours"
-    );
   });
 
-  test("only claims the dry spell the remaining half hours cover", () => {
-    const issuedAt = hkoTimestampToEpoch("202612031448");
-    expect(formatRainNowcastSummary(nowcast([0, 0, 0, 0]), "tc", issuedAt)).toBe(
-      "預計未來兩小時沒有雨"
-    );
-    expect(formatRainNowcastSummary(nowcast([0, 0, 0, 0]), "sc", NOW + 30 * MINUTE)).toBe(
-      "预计未来 1 小时没有雨"
-    );
-    expect(formatRainNowcastSummary(nowcast([0, 0, 0, 0]), "en", NOW + 30 * MINUTE)).toBe(
-      "No rain expected in the next 1 hour"
-    );
-    expect(formatRainNowcastSummary(nowcast([0, 0, 0, 0]), "en", NOW + 70 * MINUTE)).toBe(
-      "No rain expected in the next 30 min"
-    );
+  test("has nothing to say when no rain is expected", () => {
+    expect(formatRainNowcastSummary(nowcast([0, 0, 0, 0]), "tc", NOW)).toBeNull();
+    expect(formatRainNowcastSummary(nowcast([1, 0, 0, 0]), "en", NOW + 30 * MINUTE)).toBeNull();
   });
 
   test("trusts a run for 45 minutes after HKO issues it, for its own location only", () => {

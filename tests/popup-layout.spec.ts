@@ -28,7 +28,7 @@ interface LayoutScenario {
   activePanel?: ImageryPanelType;
   days?: [string, string][];
   lang?: string;
-  rainNowcast?: { levels: number[]; text: string } | null;
+  rainNowcast?: { levels: number[]; text: string; end?: string } | null;
   readings?: [string, string][];
   scene?: string;
   warnings: string;
@@ -62,7 +62,7 @@ const scenarios: Array<LayoutScenario & { name: string }> = [
   },
   {
     name: "no warnings and no special tips",
-    rainNowcast: { levels: [0, 0, 0, 0], text: "天文台一帶：預計未來 1.5 小時沒有雨" },
+    rainNowcast: { levels: [0, 0, 1, 2], text: "天文台一帶：約 1 小時後有雨" },
     warnings: `<div class="warning-signal-empty">沒有警告信號</div>`,
     special: null
   },
@@ -86,7 +86,7 @@ const scenarios: Array<LayoutScenario & { name: string }> = [
     name: "English district temperature and rain nowcast",
     lang: "en",
     title: "Heavy Rain",
-    rainNowcast: { levels: [0, 0, 0, 0], text: "Near HKO: No rain expected in the next 1.5 hours" },
+    rainNowcast: { levels: [0, 0, 0, 3], text: "Near HKO: Rain in about 1.5 hours" },
     readings: [
       ["Central & Western temp", "24°"],
       ["Humidity", "94%"],
@@ -395,7 +395,13 @@ test.describe("popup layout", () => {
           rainNowcastBarCount: document.querySelectorAll(
             ".rain-nowcast:not([hidden]) .rain-nowcast-bar"
           ).length,
-          rainNowcastBarsInside: allInside(".legacy-current", ".rain-nowcast-bar"),
+          rainNowcastBarsInside: allInside(".rain-nowcast", ".rain-nowcast-bar"),
+          rainNowcastTimesInside: allInside(".rain-nowcast", ".rain-nowcast-time"),
+          rainNowcastBarHeights: [
+            ...document.querySelectorAll<HTMLElement>(
+              ".rain-nowcast:not([hidden]) .rain-nowcast-bar"
+            )
+          ].map((bar) => bar.getBoundingClientRect().height),
           rainNowcastTextFits: (() => {
             const text = document.querySelector<HTMLElement>(".rain-nowcast-text");
             return text ? text.scrollWidth <= text.clientWidth + 1 : true;
@@ -435,6 +441,9 @@ test.describe("popup layout", () => {
         if (!layout.rainNowcast) throw new Error("Missing rain nowcast line");
         expect(layout.rainNowcastBarCount).toBe(4);
         expect(layout.rainNowcastBarsInside).toBe(true);
+        expect(layout.rainNowcastTimesInside).toBe(true);
+        // A dry half hour is a visible grey slot on the timeline, not a missing bar.
+        expect(layout.rainNowcastBarHeights.every((height) => height >= 5)).toBe(true);
         expect(layout.rainNowcastTextFits).toBe(true);
         expect(layout.rainNowcast.left).toBeGreaterThanOrEqual(layout.current.left);
         expect(layout.rainNowcast.right).toBeLessThanOrEqual(layout.current.right - 12);
@@ -1614,7 +1623,7 @@ async function fixtureHtml({
               <div class="legacy-readings">
                 ${readings.map(([label, value], index) => `<div class="legacy-reading${index === 2 ? " legacy-reading-uv" : ""}"><span>${label}</span><strong>${value}</strong></div>`).join("")}
               </div>
-              <div class="rain-nowcast"${rainNowcast ? "" : " hidden"}><span class="rain-nowcast-bars" aria-hidden="true">${(rainNowcast?.levels ?? []).map((level) => `<span class="rain-nowcast-bar" data-level="${level}"></span>`).join("")}</span><span class="rain-nowcast-text">${rainNowcast?.text ?? ""}</span></div>
+              <div class="rain-nowcast"${rainNowcast ? "" : " hidden"}><span class="rain-nowcast-text">${rainNowcast?.text ?? ""}</span><span class="rain-nowcast-timeline" aria-hidden="true"><span class="rain-nowcast-time">${lang === "en" ? "Now" : "現在"}</span><span class="rain-nowcast-bars">${(rainNowcast?.levels ?? []).map((level) => `<span class="rain-nowcast-bar" data-level="${level}"></span>`).join("")}</span><span class="rain-nowcast-time">${rainNowcast?.end ?? "16:48"}</span></span></div>
               <div class="warning-signal-row">${warnings}</div>
             </section>
             <button class="special-weather-card"${special === null ? " hidden" : ""}><div class="special-weather-title">${specialTitle}</div><div class="special-weather-content">${special ?? ""}</div></button>

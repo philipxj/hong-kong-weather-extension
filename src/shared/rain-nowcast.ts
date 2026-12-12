@@ -145,52 +145,37 @@ export function rainNowcastDownloadIsFresh(
 const SUMMARY: Record<
   Language,
   {
-    dry: (span: string) => string;
     now: string;
     minutes: (value: number) => string;
     hours: (value: number) => string;
-    span: (minutes: number) => string;
   }
 > = {
   tc: {
-    dry: (span) => `預計未來${span}沒有雨`,
     now: "30 分鐘內有雨",
     minutes: (value) => `約 ${value} 分鐘後有雨`,
-    hours: (value) => `約 ${value} 小時後有雨`,
-    span: (minutes) =>
-      minutes >= 120 ? "兩小時" : minutes < 60 ? ` ${minutes} 分鐘` : ` ${minutes / 60} 小時`
+    hours: (value) => `約 ${value} 小時後有雨`
   },
   sc: {
-    dry: (span) => `预计未来${span}没有雨`,
     now: "30 分钟内有雨",
     minutes: (value) => `约 ${value} 分钟后有雨`,
-    hours: (value) => `约 ${value} 小时后有雨`,
-    span: (minutes) =>
-      minutes >= 120 ? "两小时" : minutes < 60 ? ` ${minutes} 分钟` : ` ${minutes / 60} 小时`
+    hours: (value) => `约 ${value} 小时后有雨`
   },
   en: {
-    dry: (span) => `No rain expected in the next ${span}`,
     now: "Rain within 30 min",
     minutes: (value) => `Rain in about ${value} min`,
-    hours: (value) => `Rain in about ${value} ${value === 1 ? "hour" : "hours"}`,
-    span: (minutes) =>
-      minutes < 60 ? `${minutes} min` : `${minutes / 60} ${minutes === 60 ? "hour" : "hours"}`
+    hours: (value) => `Rain in about ${value} ${value === 1 ? "hour" : "hours"}`
   }
 };
 
+/** When rain arrives, or null when the remaining half hours stay dry. */
 export function formatRainNowcastSummary(
   nowcast: Pick<RainNowcast, "steps">,
   language: Language,
   now: number
-): string {
+): string | null {
   const copy = SUMMARY[language];
   const waitMs = msUntilRain(nowcast, now);
-  if (waitMs == null) {
-    // Only claim the dry spell the remaining half hours actually cover, rounded down.
-    const lastEnd = Math.max(...nowcast.steps.map((step) => hkoTimestampToEpoch(step.endTime)));
-    const coveredMinutes = Math.floor((lastEnd - now) / HALF_HOUR_MS) * 30;
-    return copy.dry(copy.span(Math.max(30, Math.min(120, coveredMinutes))));
-  }
+  if (waitMs == null) return null;
   const minutes = Math.round(waitMs / 600_000) * 10;
   if (minutes < 10) return copy.now;
   if (minutes < 60) return copy.minutes(minutes);

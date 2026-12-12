@@ -599,11 +599,12 @@ export async function refreshRainNowcast(
       }
     };
   });
-  if (written && sendAlert) {
+  const summary =
+    written && sendAlert ? formatRainNowcastSummary(nowcast, latestSettings.language, now) : null;
+  if (summary) {
     const copy = notificationCopy(latestSettings.language);
     const place =
       findLocation(latestSettings.location)?.name[latestSettings.language] ?? copy.defaultRainArea;
-    const summary = formatRainNowcastSummary(nowcast, latestSettings.language, now);
     await notify(copy.rainNowcastTitle, `${place}${copy.rainAreaSeparator}${summary}`);
   }
   return next;

@@ -254,6 +254,8 @@ const els = {
   rainNowcast: query<HTMLElement>("#rain-nowcast"),
   rainNowcastBars: query<HTMLElement>("#rain-nowcast-bars"),
   rainNowcastText: query<HTMLElement>("#rain-nowcast-text"),
+  rainNowcastStart: query<HTMLElement>("#rain-nowcast-start"),
+  rainNowcastEnd: query<HTMLElement>("#rain-nowcast-end"),
   labelHumidity: query<HTMLElement>("#label-humidity"),
   labelUv: query<HTMLElement>("#label-uv"),
   warningCount: query<HTMLElement>("#warning-count"),
@@ -529,6 +531,8 @@ function render(): void {
 function renderRainNowcast(view: RainNowcastView | null): void {
   els.rainNowcast.hidden = !view;
   els.rainNowcastText.textContent = view?.text ?? "";
+  els.rainNowcastStart.textContent = view?.startLabel ?? "";
+  els.rainNowcastEnd.textContent = view?.endLabel ?? "";
   els.rainNowcastBars.replaceChildren(
     ...(view?.levels ?? []).map((level) => {
       const bar = document.createElement("span");
