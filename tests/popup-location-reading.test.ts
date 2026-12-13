@@ -40,13 +40,10 @@ describe("popup location readings", () => {
     expect(rainNowcastView(nowcast([2, 0, 0, 0]), "sha-tin", "tc", NOW + 20 * 60_000)).toBeNull();
   });
 
-  test("names the Tsim Sha Tsui area around the Observatory when no district is chosen", () => {
+  test("shows no rain line without a chosen district", () => {
     expect(
       rainNowcastView(nowcast([0, 0, 1, 0], { locationId: "default" }), "default", "tc", NOW)
-    ).toBe("尖沙咀一帶：約 50 分鐘後有微雨");
-    expect(
-      rainNowcastView(nowcast([0, 0, 1, 0], { locationId: "default" }), "default", "sc", NOW)
-    ).toBe("尖沙咀一带：约 50 分钟后有微雨");
+    ).toBeNull();
   });
 
   test("hides the rain line when the nowcast is missing, stale or for another district", () => {

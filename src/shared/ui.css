@@ -752,6 +752,42 @@ html[lang="en"] .legacy-weather-title {
   display: none;
 }
 
+.rain-district-prompt {
+  gap: 4px;
+  padding-right: 4px;
+}
+
+.rain-district-prompt button {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-shadow: inherit;
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+
+.rain-district-prompt-open:hover,
+.rain-district-prompt-open:focus-visible {
+  text-decoration: underline;
+}
+
+.rain-district-prompt-dismiss {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.72);
+  border-radius: 50%;
+}
+
+.rain-district-prompt-dismiss:hover,
+.rain-district-prompt-dismiss:focus-visible {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.16);
+}
+
 .warning-signal-row {
   position: absolute;
   bottom: 13px;

@@ -62,7 +62,7 @@ const scenarios: Array<LayoutScenario & { name: string }> = [
   },
   {
     name: "no warnings and no special tips",
-    rainNowcast: "尖沙咀一帶：約 20 分鐘後有微雨，16:18 起轉大雨",
+    rainNowcast: "約 20 分鐘後有微雨，16:18 起轉大雨",
     warnings: `<div class="warning-signal-empty">沒有警告信號</div>`,
     special: null
   },
@@ -86,7 +86,7 @@ const scenarios: Array<LayoutScenario & { name: string }> = [
     name: "English district temperature and rain nowcast",
     lang: "en",
     title: "Heavy Rain",
-    rainNowcast: "Near Tsim Sha Tsui: Moderate rain in ~50 min, heavy from 16:18",
+    rainNowcast: "Moderate rain in ~50 min, heavy from 16:18",
     readings: [
       ["Central & Western temp", "24°"],
       ["Humidity", "94%"],

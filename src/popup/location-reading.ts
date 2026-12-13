@@ -14,25 +14,16 @@ export function currentTemperatureLabel(locationName: string | null, language: L
 }
 
 /**
- * Without a chosen district the nowcast samples only around the Observatory headquarters; name
- * the place (Tsim Sha Tsui) rather than "the Observatory", which reads like a district.
+ * The rain line's text, or null when it would say nothing useful: no district chosen (the
+ * default only samples around the Observatory), no current nowcast, or no rain.
  */
-const OBSERVATORY_AREA_PREFIX: Record<Language, string> = {
-  tc: "尖沙咀一帶：",
-  sc: "尖沙咀一带：",
-  en: "Near Tsim Sha Tsui: "
-};
-
-/** The rain line's text, or null when it would say nothing useful: no current nowcast, or no rain. */
 export function rainNowcastView(
   nowcast: RainNowcast | null | undefined,
   locationId: LocationId,
   language: Language,
   now: number
 ): string | null {
+  if (locationId === DEFAULT_LOCATION_ID) return null;
   if (!rainNowcastIsCurrent(nowcast, locationId, now)) return null;
-  const summary = formatRainNowcastSummary(nowcast, language, now);
-  if (!summary) return null;
-  const prefix = locationId === DEFAULT_LOCATION_ID ? OBSERVATORY_AREA_PREFIX[language] : "";
-  return `${prefix}${summary}`;
+  return formatRainNowcastSummary(nowcast, language, now);
 }

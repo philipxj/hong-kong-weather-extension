@@ -92,6 +92,7 @@ const WEATHER_TITLE_MIN_FONT_SIZE = 24;
 const IMAGERY_STEP_FEEDBACK_MS = 360;
 const IMAGERY_TOAST_MS = 1600;
 const IMAGERY_STEP_HINT_STORAGE_KEY = "imageryStepHintDismissed";
+const RAIN_DISTRICT_PROMPT_STORAGE_KEY = "rainDistrictPromptDismissed";
 const IMAGERY: Record<ImageryType, ImageryItem> = {
   radar: {
     fallbackUrl: `${HKO_ROOT}/wxinfo/intersat/misc_images/icon_radar_tc.gif`,
@@ -115,6 +116,8 @@ const COPY: Record<
     lastUpdated: string;
     loadingFailed: string;
     noWarningSignals: string;
+    rainDistrictPrompt: string;
+    rainDistrictPromptDismiss: string;
     noWeatherTips: string;
     imageryTimePrefix: string;
     radarRangeSuffix: string;
@@ -148,6 +151,8 @@ const COPY: Record<
     lastUpdated: "更新",
     loadingFailed: "未能載入",
     noWarningSignals: "沒有警告信號",
+    rainDistrictPrompt: "設定地區以顯示降雨預報 ›",
+    rainDistrictPromptDismiss: "不再顯示",
     noWeatherTips: "沒有生效提示",
     imageryTimePrefix: "時間",
     radarRangeSuffix: "公里",
@@ -180,6 +185,8 @@ const COPY: Record<
     lastUpdated: "更新",
     loadingFailed: "未能载入",
     noWarningSignals: "没有警告信号",
+    rainDistrictPrompt: "设置地区以显示降雨预报 ›",
+    rainDistrictPromptDismiss: "不再显示",
     noWeatherTips: "没有生效提示",
     imageryTimePrefix: "时间",
     radarRangeSuffix: "公里",
@@ -213,6 +220,8 @@ const COPY: Record<
     lastUpdated: "Updated",
     loadingFailed: "Unable to load",
     noWarningSignals: "No warning signals",
+    rainDistrictPrompt: "Choose a district to see rain forecasts ›",
+    rainDistrictPromptDismiss: "Don't show again",
     noWeatherTips: "No active notice",
     imageryTimePrefix: "Time",
     radarRangeSuffix: "km",
@@ -252,6 +261,9 @@ const els = {
   topSummary: query<HTMLElement>("#top-summary"),
   labelCurrentTemp: query<HTMLElement>("#label-current-temp"),
   rainNowcast: query<HTMLElement>("#rain-nowcast"),
+  rainDistrictPrompt: query<HTMLElement>("#rain-district-prompt"),
+  rainDistrictPromptOpen: query<HTMLButtonElement>("#rain-district-prompt-open"),
+  rainDistrictPromptDismiss: query<HTMLButtonElement>("#rain-district-prompt-dismiss"),
   labelHumidity: query<HTMLElement>("#label-humidity"),
   labelUv: query<HTMLElement>("#label-uv"),
   warningCount: query<HTMLElement>("#warning-count"),
@@ -306,6 +318,14 @@ query<HTMLButtonElement>("#hko-page").addEventListener("click", () => {
   void browserApi.tabs.create({ url: hkoPageUrl(activeLanguage(), "index.html") });
 });
 query<HTMLButtonElement>("#settings").addEventListener("click", openOptions);
+els.rainDistrictPromptOpen.addEventListener("click", () => {
+  void browserApi.tabs.create({ url: browserApi.runtime.getUrl("options/index.html#location") });
+});
+els.rainDistrictPromptDismiss.addEventListener("click", () => {
+  rainDistrictPromptDismissed = true;
+  els.rainDistrictPrompt.hidden = true;
+  void browserApi.storage.local.set({ [RAIN_DISTRICT_PROMPT_STORAGE_KEY]: true });
+});
 els.typhoonMap.addEventListener("click", () => {
   const url =
     els.typhoonMap.dataset.trackUrl || hkoPageUrl(activeLanguage(), "wxinfo/currwx/tc_pos.htm");
@@ -337,6 +357,7 @@ let previewClickTimer: number | undefined;
 let previewFeedbackTimer: number | undefined;
 let imageryToastTimer: number | undefined;
 let imageryStepHintDismissed = true;
+let rainDistrictPromptDismissed = true;
 let selectedTropicalCycloneIndex = 0;
 let tropicalCycloneIdSignature = "";
 let hongKongTimeTimer: number | undefined;
@@ -412,6 +433,7 @@ els.imageryTabs.forEach((tab) => {
 els.loading.textContent = "Loading weather data...";
 startHongKongTimeClock();
 await loadImageryStepHintPreference();
+await loadRainDistrictPromptPreference();
 await load();
 
 async function load({ force = false }: { force?: boolean } = {}): Promise<void> {
@@ -428,7 +450,7 @@ async function load({ force = false }: { force?: boolean } = {}): Promise<void> 
 
     state.data = await refreshThroughBackground(force);
     render();
-    void loadRainNowcast(force);
+    if (hasChosenDistrict()) void loadRainNowcast(force);
   } catch (error) {
     const cached = await getCachedWeather();
     if (cached && cachedMatchesSettings(cached)) {
@@ -465,8 +487,18 @@ async function loadRainNowcast(force: boolean): Promise<void> {
   }
 }
 
+function hasChosenDistrict(): boolean {
+  return (state.settings?.location ?? DEFAULT_LOCATION_ID) !== DEFAULT_LOCATION_ID;
+}
+
+/**
+ * The default location only samples around the Observatory, which reads like a district the
+ * user never picked, so it asks for a district (dismissible) instead of showing that rain.
+ */
 function renderRainNowcastFor(data: WeatherData): void {
   const location = state.settings?.location ?? DEFAULT_LOCATION_ID;
+  const showPrompt = !hasChosenDistrict() && !rainDistrictPromptDismissed;
+  els.rainDistrictPrompt.hidden = !showPrompt;
   renderRainNowcast(rainNowcastView(data.rainNowcast, location, data.language, Date.now()));
 }
 
@@ -1023,6 +1055,11 @@ function renderImageryStepper(type: ImageryType): void {
     : "-- / --";
 }
 
+async function loadRainDistrictPromptPreference(): Promise<void> {
+  const stored = await browserApi.storage.local.get<boolean>(RAIN_DISTRICT_PROMPT_STORAGE_KEY);
+  rainDistrictPromptDismissed = stored[RAIN_DISTRICT_PROMPT_STORAGE_KEY] === true;
+}
+
 async function loadImageryStepHintPreference(): Promise<void> {
   const stored = await browserApi.storage.local.get<boolean>(IMAGERY_STEP_HINT_STORAGE_KEY);
   imageryStepHintDismissed = stored[IMAGERY_STEP_HINT_STORAGE_KEY] === true;
@@ -1325,6 +1362,9 @@ function applyLanguage(language: Language): void {
   els.typhoonTrackMapRetry.textContent = localized.tropicalCycloneTrackMapRetry;
   els.typhoonTrackMapRetry.setAttribute("aria-label", localized.tropicalCycloneTrackMapRetry);
   renderImageryExpandButton(language);
+  els.rainDistrictPromptOpen.textContent = localized.rainDistrictPrompt;
+  els.rainDistrictPromptDismiss.title = localized.rainDistrictPromptDismiss;
+  els.rainDistrictPromptDismiss.setAttribute("aria-label", localized.rainDistrictPromptDismiss);
   query<HTMLButtonElement>("#settings").title = localized.settings;
   query<HTMLButtonElement>("#settings").setAttribute("aria-label", localized.settings);
   renderSidePanelTabLabels(language);
