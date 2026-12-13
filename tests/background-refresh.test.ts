@@ -3,12 +3,13 @@ import type { Settings, WeatherData } from "../src/shared/types";
 
 type MessageHandler = (message: { force?: boolean; type?: string }) => unknown;
 type AlarmHandler = (alarm: { name: string }) => Promise<void> | void;
-type InstalledHandler = () => Promise<void> | void;
+type InstalledHandler = (reason?: string) => Promise<void> | void;
 
 const mockBrowserApi = vi.hoisted(() => ({
   alarmHandler: null as AlarmHandler | null,
   clearAlarm: vi.fn(),
   createAlarm: vi.fn(),
+  createTab: vi.fn(),
   installedHandler: null as InstalledHandler | null,
   messageHandler: null as MessageHandler | null
 }));
@@ -34,6 +35,7 @@ vi.mock("../src/shared/browser-api", () => ({
       })
     },
     runtime: {
+      getUrl: (path: string) => `chrome-extension://test/${path}`,
       onInstalled: vi.fn((handler: InstalledHandler) => {
         mockBrowserApi.installedHandler = handler;
       }),
@@ -44,6 +46,9 @@ vi.mock("../src/shared/browser-api", () => ({
     },
     storage: {
       onChanged: vi.fn()
+    },
+    tabs: {
+      create: mockBrowserApi.createTab
     }
   }
 }));
@@ -58,6 +63,7 @@ describe("background refresh coalescing", () => {
     mockBrowserApi.installedHandler = null;
     mockBrowserApi.clearAlarm.mockReset().mockResolvedValue(true);
     mockBrowserApi.createAlarm.mockReset().mockResolvedValue(undefined);
+    mockBrowserApi.createTab.mockReset().mockResolvedValue({});
     mockWeatherService.getCachedWeather.mockReset().mockResolvedValue(null);
     mockWeatherService.getSettings.mockResolvedValue(settings());
     mockWeatherService.refreshRainNowcast.mockReset().mockResolvedValue(weatherData());
@@ -128,6 +134,27 @@ describe("background refresh coalescing", () => {
     });
     expect(mockWeatherService.refreshWeather).not.toHaveBeenCalled();
     expect(mockWeatherService.updateBadge).not.toHaveBeenCalled();
+  });
+
+  test("opens the district setting on a fresh install without a synced district", async () => {
+    mockWeatherService.refreshWeather.mockResolvedValue(weatherData());
+    await import("../src/background");
+    const installed = mockBrowserApi.installedHandler;
+    if (!installed) throw new Error("Missing install handler");
+
+    await installed("update");
+    expect(mockBrowserApi.createTab).not.toHaveBeenCalled();
+
+    mockWeatherService.getSettings.mockResolvedValue({ ...settings(), location: "sha-tin" });
+    await installed("install");
+    expect(mockBrowserApi.createTab).not.toHaveBeenCalled();
+
+    mockWeatherService.getSettings.mockResolvedValue({ ...settings(), location: "default" });
+    await installed("install");
+    expect(mockBrowserApi.createTab).toHaveBeenCalledTimes(1);
+    expect(mockBrowserApi.createTab).toHaveBeenCalledWith({
+      url: "chrome-extension://test/options/index.html#location"
+    });
   });
 
   test("schedules rain nowcast polling only while rain alerts are on", async () => {

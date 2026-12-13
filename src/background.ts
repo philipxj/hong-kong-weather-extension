@@ -1,4 +1,5 @@
 import { browserApi } from "./shared/browser-api";
+import { DEFAULT_LOCATION_ID } from "./shared/hk-locations";
 import { createInFlightTaskRunner } from "./shared/in-flight-task";
 import { rainIsPlausible } from "./shared/rain-nowcast";
 import {
@@ -20,10 +21,18 @@ const RAIN_NOWCAST_CHECK_MINUTES = 15;
 const runRefreshTask = createInFlightTaskRunner<WeatherData>();
 const runRainNowcastTask = createInFlightTaskRunner<WeatherData | null>();
 
-browserApi.runtime.onInstalled(async () => {
+browserApi.runtime.onInstalled(async (reason) => {
+  if (reason === "install") await askForDistrict();
   await scheduleRefreshes();
   await refreshAndBadge(true);
 });
+
+/** The rain forecast needs a district, so a fresh install opens that setting unless sync has one. */
+async function askForDistrict(): Promise<void> {
+  const settings = await getSettings();
+  if (settings.location !== DEFAULT_LOCATION_ID) return;
+  await browserApi.tabs.create({ url: browserApi.runtime.getUrl("options/index.html#location") });
+}
 
 browserApi.runtime.onStartup(async () => {
   await scheduleRefreshes();

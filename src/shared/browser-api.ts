@@ -131,9 +131,10 @@ export const browserApi = {
   runtime: {
     getUrl: (path: string) => extensionApi()?.runtime?.getURL(path) ?? fallbackAssetUrl(path),
     getManifest: () => extensionApi()?.runtime?.getManifest() ?? { version: "dev" },
-    onInstalled: (callback: () => void | Promise<void>) => {
-      extensionApi()?.runtime?.onInstalled.addListener(() => {
-        void callback();
+    /** `reason` is "install", "update", "chrome_update" or "shared_module_update". */
+    onInstalled: (callback: (reason: string) => void | Promise<void>) => {
+      extensionApi()?.runtime?.onInstalled.addListener((details) => {
+        void callback(details.reason);
       });
     },
     onStartup: (callback: () => void | Promise<void>) => {
