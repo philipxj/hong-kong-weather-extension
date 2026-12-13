@@ -123,9 +123,9 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     githubRepository: "GitHub",
     language: "語言",
     location: "我的地區",
-    locationDefault: "全港（預設）",
+    locationDefault: "請選擇地區",
     locationDescription:
-      "現時氣溫、工具列徽章及降雨預報會改用所選地區；濕度及紫外線指數只有全港讀數。",
+      "未選擇時，氣溫用天文台總部讀數，不顯示降雨預報。選擇後，現時氣溫、工具列徽章及降雨預報會改用所選地區；濕度及紫外線指數只有全港讀數。",
     notificationChangesOnlyDescription:
       "通知只會在警告狀態有變化時發出；已經生效中的警告不會每次更新都彈出。",
     notificationWarningCategories: "通知警告種類",
@@ -214,9 +214,9 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     githubRepository: "GitHub",
     language: "语言",
     location: "我的地区",
-    locationDefault: "全港（默认）",
+    locationDefault: "请选择地区",
     locationDescription:
-      "现时气温、工具栏徽章及降雨预报会改用所选地区；湿度及紫外线指数只有全港读数。",
+      "未选择时，气温用天文台总部读数，不显示降雨预报。选择后，现时气温、工具栏徽章及降雨预报会改用所选地区；湿度及紫外线指数只有全港读数。",
     notificationChangesOnlyDescription:
       "通知只会在警告状态有变化时发出；已经生效中的警告不会每次更新都弹出。",
     notificationWarningCategories: "通知警告种类",
@@ -308,9 +308,9 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     githubRepository: "GitHub",
     language: "Language",
     location: "My district",
-    locationDefault: "Hong Kong (default)",
+    locationDefault: "Choose a district",
     locationDescription:
-      "Current temperature, the toolbar badge and the rain nowcast use the chosen district. Humidity and UV index are territory-wide only.",
+      "Until you choose one, the temperature is the Observatory's reading and there is no rain forecast. Once chosen, the current temperature, toolbar badge and rain forecast use that district. Humidity and UV index are territory-wide only.",
     notificationChangesOnlyDescription:
       "Notifications are sent only when warning status changes. Existing active warnings do not notify on every refresh.",
     notificationWarningCategories: "Warning types",

@@ -94,13 +94,16 @@ describe("options copy", () => {
 
   test("localizes location and rain alert copy", () => {
     expect(optionsCopy("tc").location).toBe("我的地區");
-    expect(optionsCopy("tc").locationDefault).toBe("全港（預設）");
+    expect(optionsCopy("tc").locationDefault).toBe("請選擇地區");
+    expect(optionsCopy("tc").locationDescription).toContain("不顯示降雨預報");
     expect(optionsCopy("tc").rainNowcastNotification).toBe("降雨提示");
     expect(optionsCopy("tc").rainNowcastNotificationDescription).toContain("兩小時");
     expect(optionsCopy("sc").location).toBe("我的地区");
+    expect(optionsCopy("sc").locationDefault).toBe("请选择地区");
     expect(optionsCopy("sc").rainNowcastNotificationDescription).toContain("两小时");
     expect(optionsCopy("en").location).toBe("My district");
-    expect(optionsCopy("en").locationDefault).toBe("Hong Kong (default)");
+    expect(optionsCopy("en").locationDefault).toBe("Choose a district");
+    expect(optionsCopy("en").locationDescription).toContain("no rain forecast");
     expect(optionsCopy("en").rainNowcastNotification).toBe("Rain alerts");
   });
 
