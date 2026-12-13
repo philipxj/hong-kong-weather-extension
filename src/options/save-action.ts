@@ -6,6 +6,7 @@ export function optionsSaveAction(previous: Settings, next: Settings): OptionsSa
   if (previous.language !== next.language) return "refresh-weather";
   if (
     previous.badgeMode !== next.badgeMode ||
+    previous.location !== next.location ||
     !sameItems(previous.badgeWarningCategories, next.badgeWarningCategories)
   ) {
     return "update-badge";

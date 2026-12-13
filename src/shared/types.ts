@@ -1,5 +1,8 @@
+import type { LocationId } from "./hk-locations";
+
 export type Language = "tc" | "en" | "sc";
 export type BadgeMode = "auto" | "temperature" | "warning" | "off";
+export type RadarRangeKm = 256 | 128 | 64;
 export type NotificationWarningCategory =
   | "rain-amber"
   | "rain-red"
@@ -27,6 +30,9 @@ export interface Settings {
   notifyWarningCategories: NotificationWarningCategory[];
   badgeWarningCategories: BadgeWarningCategory[];
   badgeMode: BadgeMode;
+  location: LocationId;
+  notifyRainNowcast: boolean;
+  defaultRadarRangeKm: RadarRangeKm;
   currentRefreshMinutes: number;
   warningCheckMinutes: number;
 }
@@ -46,8 +52,15 @@ export interface WeatherSliceState {
 
 export type WeatherSliceStates = Record<WeatherSliceName, WeatherSliceState>;
 
+export interface StationReading {
+  place: string;
+  value: number;
+}
+
 export interface CurrentWeather {
   temperature: number | null;
+  /** Every station temperature from rhrread; absent in caches written before 0.1.13. */
+  temperatures?: StationReading[];
   humidity: number | null;
   uvIndex: number | string | null;
   uvDesc: string;
@@ -135,7 +148,24 @@ export interface WeatherData {
   tropicalCyclones: TropicalCyclone[];
   warnings: WeatherWarning[];
   warningInfo: WarningInfo[];
+  rainNowcast?: RainNowcast | null;
   sliceStates?: WeatherSliceStates;
+}
+
+export interface RainNowcastStep {
+  /** HKO time stamp (YYYYMMDDHHmm, Hong Kong time) at the end of the half hour. */
+  endTime: string;
+  rainfallMm: number;
+}
+
+export interface RainNowcast {
+  locationId: LocationId;
+  /** HKO time stamp (YYYYMMDDHHmm, Hong Kong time) of the nowcast run. */
+  updatedAt: string;
+  fetchedAt: string;
+  steps: RainNowcastStep[];
+  /** True once a rain alert has been sent for the wet spell this nowcast belongs to. */
+  alerted?: boolean;
 }
 
 export type ImageryType = "radar" | "lightning";

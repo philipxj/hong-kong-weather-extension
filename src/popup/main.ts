@@ -10,6 +10,7 @@ import {
 import { weatherScene } from "./weather-scene";
 import { weatherCaption } from "./weather-caption";
 import {
+  DEFAULT_SETTINGS,
   getCachedWeather,
   getSettings,
   getSignalWarnings,
@@ -20,6 +21,7 @@ import type {
   ForecastDay,
   ImageryType,
   Language,
+  RadarRangeKm,
   Settings,
   TropicalCyclone,
   WeatherData,
@@ -31,11 +33,14 @@ import { loadImageryProgressively } from "./imagery-loader";
 import { selectImagerySnapshots } from "./imagery-snapshots";
 import { sidePanelFullTitle, sidePanelTabTitle } from "./imagery-tabs";
 import { compactRadarRangeLabel } from "./radar-range-label";
+import { currentTemperatureLabel, rainNowcastView } from "./location-reading";
+import { DEFAULT_LOCATION_ID, selectLocationTemperature } from "../shared/hk-locations";
 
 type WarningSignalClass = WeatherWarning["type"];
 type SidePanelType = ImageryType | "typhoon";
 
 type RefreshWeatherResponse = { ok: true; data: WeatherData } | { ok: false; error: string };
+type RefreshRainNowcastResponse = { ok: true; data: WeatherData | null } | { ok: false };
 
 interface PopupState {
   data: WeatherData | null;
@@ -76,12 +81,18 @@ const RADAR_RANGE_LABELS: Record<RadarRangeId, string> = {
   range2: "64km"
 };
 const VISIBLE_RADAR_RANGE_IDS: RadarRangeId[] = ["range0", "range1", "range2"];
+const RADAR_RANGE_IDS_BY_KM: Record<RadarRangeKm, RadarRangeId> = {
+  256: "range0",
+  128: "range1",
+  64: "range2"
+};
 const IMAGERY_TYPES: ImageryType[] = ["radar", "lightning"];
 const WEATHER_TITLE_MAX_FONT_SIZE = 40;
 const WEATHER_TITLE_MIN_FONT_SIZE = 24;
 const IMAGERY_STEP_FEEDBACK_MS = 360;
 const IMAGERY_TOAST_MS = 1600;
 const IMAGERY_STEP_HINT_STORAGE_KEY = "imageryStepHintDismissed";
+const RAIN_DISTRICT_PROMPT_STORAGE_KEY = "rainDistrictPromptDismissed";
 const IMAGERY: Record<ImageryType, ImageryItem> = {
   radar: {
     fallbackUrl: `${HKO_ROOT}/wxinfo/intersat/misc_images/icon_radar_tc.gif`,
@@ -95,7 +106,6 @@ const COPY: Record<
   Language,
   {
     cacheNote: string;
-    currentTemp: string;
     collapseImagery: string;
     expandImagery: string;
     fallbackWeather: string;
@@ -106,6 +116,8 @@ const COPY: Record<
     lastUpdated: string;
     loadingFailed: string;
     noWarningSignals: string;
+    rainDistrictPrompt: string;
+    rainDistrictPromptDismiss: string;
     noWeatherTips: string;
     imageryTimePrefix: string;
     radarRangeSuffix: string;
@@ -130,7 +142,6 @@ const COPY: Record<
   tc: {
     cacheNote: "快取資料",
     collapseImagery: "縮小",
-    currentTemp: "現時氣溫",
     expandImagery: "放大",
     fallbackWeather: "香港天氣",
     forecastEmpty: "沒有九天天氣預報資料。",
@@ -140,6 +151,8 @@ const COPY: Record<
     lastUpdated: "更新",
     loadingFailed: "未能載入",
     noWarningSignals: "沒有警告信號",
+    rainDistrictPrompt: "設定地區以顯示降雨預報 ›",
+    rainDistrictPromptDismiss: "不再顯示",
     noWeatherTips: "沒有生效提示",
     imageryTimePrefix: "時間",
     radarRangeSuffix: "公里",
@@ -163,7 +176,6 @@ const COPY: Record<
   sc: {
     cacheNote: "快取资料",
     collapseImagery: "缩小",
-    currentTemp: "现时气温",
     expandImagery: "放大",
     fallbackWeather: "香港天气",
     forecastEmpty: "没有九天天气预报资料。",
@@ -173,6 +185,8 @@ const COPY: Record<
     lastUpdated: "更新",
     loadingFailed: "未能载入",
     noWarningSignals: "没有警告信号",
+    rainDistrictPrompt: "设置地区以显示降雨预报 ›",
+    rainDistrictPromptDismiss: "不再显示",
     noWeatherTips: "没有生效提示",
     imageryTimePrefix: "时间",
     radarRangeSuffix: "公里",
@@ -196,7 +210,6 @@ const COPY: Record<
   en: {
     cacheNote: "Cached data",
     collapseImagery: "Collapse",
-    currentTemp: "Temperature",
     expandImagery: "Expand",
     fallbackWeather: "Hong Kong Weather",
     forecastEmpty: "No forecast data available.",
@@ -207,6 +220,8 @@ const COPY: Record<
     lastUpdated: "Updated",
     loadingFailed: "Unable to load",
     noWarningSignals: "No warning signals",
+    rainDistrictPrompt: "Choose a district to see rain forecasts ›",
+    rainDistrictPromptDismiss: "Don't show again",
     noWeatherTips: "No active notice",
     imageryTimePrefix: "Time",
     radarRangeSuffix: "km",
@@ -245,6 +260,10 @@ const els = {
   topUvDesc: query<HTMLElement>("#top-uv-desc"),
   topSummary: query<HTMLElement>("#top-summary"),
   labelCurrentTemp: query<HTMLElement>("#label-current-temp"),
+  rainNowcast: query<HTMLElement>("#rain-nowcast"),
+  rainDistrictPrompt: query<HTMLElement>("#rain-district-prompt"),
+  rainDistrictPromptOpen: query<HTMLButtonElement>("#rain-district-prompt-open"),
+  rainDistrictPromptDismiss: query<HTMLButtonElement>("#rain-district-prompt-dismiss"),
   labelHumidity: query<HTMLElement>("#label-humidity"),
   labelUv: query<HTMLElement>("#label-uv"),
   warningCount: query<HTMLElement>("#warning-count"),
@@ -299,6 +318,14 @@ query<HTMLButtonElement>("#hko-page").addEventListener("click", () => {
   void browserApi.tabs.create({ url: hkoPageUrl(activeLanguage(), "index.html") });
 });
 query<HTMLButtonElement>("#settings").addEventListener("click", openOptions);
+els.rainDistrictPromptOpen.addEventListener("click", () => {
+  void browserApi.tabs.create({ url: browserApi.runtime.getUrl("options/index.html#location") });
+});
+els.rainDistrictPromptDismiss.addEventListener("click", () => {
+  rainDistrictPromptDismissed = true;
+  els.rainDistrictPrompt.hidden = true;
+  void browserApi.storage.local.set({ [RAIN_DISTRICT_PROMPT_STORAGE_KEY]: true });
+});
 els.typhoonMap.addEventListener("click", () => {
   const url =
     els.typhoonMap.dataset.trackUrl || hkoPageUrl(activeLanguage(), "wxinfo/currwx/tc_pos.htm");
@@ -330,6 +357,7 @@ let previewClickTimer: number | undefined;
 let previewFeedbackTimer: number | undefined;
 let imageryToastTimer: number | undefined;
 let imageryStepHintDismissed = true;
+let rainDistrictPromptDismissed = true;
 let selectedTropicalCycloneIndex = 0;
 let tropicalCycloneIdSignature = "";
 let hongKongTimeTimer: number | undefined;
@@ -405,6 +433,7 @@ els.imageryTabs.forEach((tab) => {
 els.loading.textContent = "Loading weather data...";
 startHongKongTimeClock();
 await loadImageryStepHintPreference();
+await loadRainDistrictPromptPreference();
 await load();
 
 async function load({ force = false }: { force?: boolean } = {}): Promise<void> {
@@ -421,6 +450,7 @@ async function load({ force = false }: { force?: boolean } = {}): Promise<void> 
 
     state.data = await refreshThroughBackground(force);
     render();
+    if (hasChosenDistrict()) void loadRainNowcast(force);
   } catch (error) {
     const cached = await getCachedWeather();
     if (cached && cachedMatchesSettings(cached)) {
@@ -438,6 +468,38 @@ async function load({ force = false }: { force?: boolean } = {}): Promise<void> 
   } finally {
     setUpdating(false);
   }
+}
+
+/** The nowcast is a separate, slower download, so it fills in after the rest of the popup. */
+async function loadRainNowcast(force: boolean): Promise<void> {
+  try {
+    const response = await browserApi.runtime.sendMessage<RefreshRainNowcastResponse>({
+      type: "refreshRainNowcast",
+      force
+    });
+    const current = state.data;
+    if (!response?.ok || !response.data || !current) return;
+    if (response.data.language !== current.language) return;
+    state.data = { ...current, rainNowcast: response.data.rainNowcast ?? null };
+    renderRainNowcastFor(state.data);
+  } catch {
+    // The rain line is optional; keep whatever is already shown.
+  }
+}
+
+function hasChosenDistrict(): boolean {
+  return (state.settings?.location ?? DEFAULT_LOCATION_ID) !== DEFAULT_LOCATION_ID;
+}
+
+/**
+ * The default location only samples around the Observatory, which reads like a district the
+ * user never picked, so it asks for a district (dismissible) instead of showing that rain.
+ */
+function renderRainNowcastFor(data: WeatherData): void {
+  const location = state.settings?.location ?? DEFAULT_LOCATION_ID;
+  const showPrompt = !hasChosenDistrict() && !rainDistrictPromptDismissed;
+  els.rainDistrictPrompt.hidden = !showPrompt;
+  renderRainNowcast(rainNowcastView(data.rainNowcast, location, data.language, Date.now()));
 }
 
 function cachedMatchesSettings(data: WeatherData): boolean {
@@ -472,12 +534,19 @@ function render(): void {
   els.shell.dataset.weatherScene = scene;
   els.content.dataset.weatherScene = scene;
   setWeatherIcon(els.weatherIcon, data.current.icon, caption);
-  els.topTemp.textContent = formatDegree(data.current.temperature);
+  const location = state.settings?.location ?? DEFAULT_LOCATION_ID;
+  const temperature = selectLocationTemperature(data.current, location, data.language);
+  els.labelCurrentTemp.textContent = currentTemperatureLabel(
+    temperature.locationName,
+    data.language
+  );
+  els.topTemp.textContent = formatDegree(temperature.value);
   els.topHumidity.textContent = formatUnit(data.current.humidity, "%");
   els.topUvValue.textContent = String(data.current.uvIndex ?? "--");
   els.topUvDesc.textContent = data.current.uvDesc ? `(${data.current.uvDesc})` : "";
   els.topSummary.textContent = caption || data.current.forecast || localized.fallbackWeather;
 
+  renderRainNowcastFor(data);
   renderSpecialWeather(data.current.tips);
   fitWeatherTitle();
   renderTropicalCyclonePanel(data.tropicalCyclones);
@@ -485,6 +554,11 @@ function render(): void {
   renderForecast(data.forecast);
   selectSidePanel(defaultSidePanelType());
   void runImageryLoad("popup-imagery", loadImagery);
+}
+
+function renderRainNowcast(text: string | null): void {
+  els.rainNowcast.hidden = !text;
+  els.rainNowcast.textContent = text ?? "";
 }
 
 function renderWarningSignals(warnings: WeatherWarning[]): void {
@@ -981,6 +1055,11 @@ function renderImageryStepper(type: ImageryType): void {
     : "-- / --";
 }
 
+async function loadRainDistrictPromptPreference(): Promise<void> {
+  const stored = await browserApi.storage.local.get<boolean>(RAIN_DISTRICT_PROMPT_STORAGE_KEY);
+  rainDistrictPromptDismissed = stored[RAIN_DISTRICT_PROMPT_STORAGE_KEY] === true;
+}
+
 async function loadImageryStepHintPreference(): Promise<void> {
   const stored = await browserApi.storage.local.get<boolean>(IMAGERY_STEP_HINT_STORAGE_KEY);
   imageryStepHintDismissed = stored[IMAGERY_STEP_HINT_STORAGE_KEY] === true;
@@ -1060,9 +1139,13 @@ function parseImageryRangePaths(type: ImageryType, ranges: string[]): ImageryRan
 function applyImageryRanges(type: ImageryType, ranges: ImageryRangeImages[]): void {
   const item = IMAGERY[type];
   item.ranges = ranges;
-  item.selectedRangeId = item.selectedRangeId ?? "range2";
+  const defaultRangeId =
+    RADAR_RANGE_IDS_BY_KM[
+      state.settings?.defaultRadarRangeKm ?? DEFAULT_SETTINGS.defaultRadarRangeKm
+    ];
+  item.selectedRangeId = item.selectedRangeId ?? defaultRangeId;
   if (!selectedImageryRange(type)) {
-    item.selectedRangeId = ranges[0]?.id ?? "range2";
+    item.selectedRangeId = ranges[0]?.id ?? defaultRangeId;
   }
 
   const urls = currentImageryUrls(type);
@@ -1245,6 +1328,8 @@ function scheduleNextHongKongTimeTick(): void {
   }
   hongKongTimeTimer = window.setTimeout(() => {
     renderHongKongTime();
+    // Rain timing is relative to now; drop elapsed half hours and runs that have gone stale.
+    if (state.data) renderRainNowcastFor(state.data);
     scheduleNextHongKongTimeTick();
   }, millisecondsUntilNextMinute(new Date()));
 }
@@ -1261,7 +1346,7 @@ function applyLanguage(language: Language): void {
   const localized = copy(language);
   document.documentElement.lang =
     language === "en" ? "en" : language === "sc" ? "zh-Hans" : "zh-Hant";
-  els.labelCurrentTemp.textContent = localized.currentTemp;
+  els.labelCurrentTemp.textContent = currentTemperatureLabel(null, language);
   els.labelHumidity.textContent = localized.humidity;
   els.labelUv.textContent = localized.uvIndex;
   els.specialWeatherTitle.textContent = localized.specialWeather;
@@ -1277,6 +1362,9 @@ function applyLanguage(language: Language): void {
   els.typhoonTrackMapRetry.textContent = localized.tropicalCycloneTrackMapRetry;
   els.typhoonTrackMapRetry.setAttribute("aria-label", localized.tropicalCycloneTrackMapRetry);
   renderImageryExpandButton(language);
+  els.rainDistrictPromptOpen.textContent = localized.rainDistrictPrompt;
+  els.rainDistrictPromptDismiss.title = localized.rainDistrictPromptDismiss;
+  els.rainDistrictPromptDismiss.setAttribute("aria-label", localized.rainDistrictPromptDismiss);
   query<HTMLButtonElement>("#settings").title = localized.settings;
   query<HTMLButtonElement>("#settings").setAttribute("aria-label", localized.settings);
   renderSidePanelTabLabels(language);

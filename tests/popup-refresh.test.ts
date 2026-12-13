@@ -12,6 +12,16 @@ describe("popup weather refresh ownership", () => {
     );
   });
 
+  test("popup loads the rain nowcast after the weather instead of waiting for it", async () => {
+    const source = await readFile(new URL("../src/popup/main.ts", import.meta.url), "utf8");
+
+    expect(source).toMatch(/type: "refreshRainNowcast",\s*force/);
+    // Only with a chosen district: the default location shows a district prompt instead.
+    expect(source).toMatch(
+      /render\(\);\s*if \(hasChosenDistrict\(\)\) void loadRainNowcast\(force\);/
+    );
+  });
+
   test("options delegates weather refresh writes to the background", async () => {
     const source = await readFile(new URL("../src/options/main.ts", import.meta.url), "utf8");
 

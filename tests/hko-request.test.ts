@@ -20,6 +20,17 @@ describe("HKO request policy", () => {
     );
   });
 
+  test("passes request headers such as byte ranges", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(response(206));
+
+    await fetchHko(HKO_URL, { fetchImpl, headers: { Range: "bytes=0-99" } });
+
+    expect(fetchImpl).toHaveBeenCalledWith(
+      HKO_URL,
+      expect.objectContaining({ headers: { Range: "bytes=0-99" } })
+    );
+  });
+
   test("retries transient HTTP responses", async () => {
     const fetchImpl = vi
       .fn<typeof fetch>()

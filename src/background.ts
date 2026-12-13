@@ -1,10 +1,14 @@
 import { browserApi } from "./shared/browser-api";
+import { DEFAULT_LOCATION_ID } from "./shared/hk-locations";
 import { createInFlightTaskRunner } from "./shared/in-flight-task";
+import { rainIsPlausible } from "./shared/rain-nowcast";
 import {
+  getCachedWeather,
   getSettings,
   type NotificationTestResult,
   refreshCurrentWeather,
   refreshForecast,
+  refreshRainNowcast,
   refreshWeather,
   refreshWeatherWarnings,
   sendTestNotification,
@@ -13,12 +17,22 @@ import {
 import type { Language, WeatherData } from "./shared/types";
 
 const FORECAST_REFRESH_MINUTES = 120;
+const RAIN_NOWCAST_CHECK_MINUTES = 15;
 const runRefreshTask = createInFlightTaskRunner<WeatherData>();
+const runRainNowcastTask = createInFlightTaskRunner<WeatherData | null>();
 
-browserApi.runtime.onInstalled(async () => {
+browserApi.runtime.onInstalled(async (reason) => {
+  if (reason === "install") await askForDistrict();
   await scheduleRefreshes();
   await refreshAndBadge(true);
 });
+
+/** The rain forecast needs a district, so a fresh install opens that setting unless sync has one. */
+async function askForDistrict(): Promise<void> {
+  const settings = await getSettings();
+  if (settings.location !== DEFAULT_LOCATION_ID) return;
+  await browserApi.tabs.create({ url: browserApi.runtime.getUrl("options/index.html#location") });
+}
 
 browserApi.runtime.onStartup(async () => {
   await scheduleRefreshes();
@@ -39,6 +53,8 @@ browserApi.alarms.onAlarm(async (alarm) => {
     await refreshForecastAndBadge();
   } else if (alarm.name === "weather-warnings") {
     await refreshWarningsAndBadge();
+  } else if (alarm.name === "rain-nowcast") {
+    await pollRainNowcast();
   }
 });
 
@@ -49,7 +65,7 @@ interface RefreshWeatherMessage {
 }
 
 type RuntimeMessageResponse =
-  | { ok: true; data: WeatherData }
+  | { ok: true; data: WeatherData | null }
   | { ok: true; notification: NotificationTestResult }
   | { ok: true }
   | { ok: false; error: string };
@@ -64,6 +80,16 @@ browserApi.runtime.onMessage<RefreshWeatherMessage, RuntimeMessageResponse>(asyn
         error: error instanceof Error ? error.message : "Refresh failed"
       };
     }
+  }
+  if (message?.type === "refreshRainNowcast") {
+    const settings = await getSettings();
+    const key = `${message.force === true ? "force" : "fresh"}:${settings.language}:${settings.location}`;
+    return {
+      ok: true,
+      data: await runRainNowcastTask(key, () =>
+        refreshRainNowcast(settings, { force: message.force === true })
+      )
+    };
   }
   if (message?.type === "testNotification") {
     try {
@@ -96,6 +122,13 @@ async function scheduleRefreshes(): Promise<void> {
   await browserApi.alarms.create("weather-warnings", {
     periodInMinutes: Math.max(5, Number(settings.warningCheckMinutes) || 5)
   });
+  if (settings.notifyRainNowcast) {
+    await browserApi.alarms.create("rain-nowcast", {
+      periodInMinutes: RAIN_NOWCAST_CHECK_MINUTES
+    });
+  } else {
+    await browserApi.alarms.clear("rain-nowcast");
+  }
 }
 
 async function refreshAndBadge(force: boolean): Promise<WeatherData> {
@@ -113,7 +146,7 @@ async function refreshCurrentAndBadge(): Promise<WeatherData> {
   return runRefreshTask("current", async () => {
     const settings = await getSettings();
     const data = await refreshCurrentWeather(settings);
-    await updateBadge(data, settings);
+    await updateBadge(data, await getSettings());
     return data;
   });
 }
@@ -122,7 +155,7 @@ async function refreshForecastAndBadge(): Promise<WeatherData> {
   return runRefreshTask("forecast", async () => {
     const settings = await getSettings();
     const data = await refreshForecast(settings);
-    await updateBadge(data, settings);
+    await updateBadge(data, await getSettings());
     return data;
   });
 }
@@ -131,7 +164,24 @@ async function refreshWarningsAndBadge(): Promise<WeatherData> {
   return runRefreshTask("warnings", async () => {
     const settings = await getSettings();
     const data = await refreshWeatherWarnings(settings);
-    await updateBadge(data, settings);
+    await updateBadge(data, await getSettings());
     return data;
   });
+}
+
+async function pollRainNowcast(): Promise<void> {
+  const settings = await getSettings();
+  if (!settings.notifyRainNowcast) return;
+  // The ranged download is ~100 KB, so check every time; only fall back to the 2.7 MB file
+  // while rain is plausible.
+  const allowFullDownload = rainIsPlausible(
+    await getCachedWeather(),
+    settings.location,
+    Date.now()
+  );
+  // Popup requests always allow the full file, so they never share a range-only check.
+  const policy = allowFullDownload ? "full-ok" : "range-only";
+  await runRainNowcastTask(`fresh:${settings.language}:${settings.location}:${policy}`, () =>
+    refreshRainNowcast(settings, { allowFullDownload })
+  );
 }

@@ -39,6 +39,24 @@ describe("options save action", () => {
     ).toBe("update-badge");
   });
 
+  test("updates the badge from cached station readings when the location changes", () => {
+    expect(
+      optionsSaveAction(DEFAULT_SETTINGS, {
+        ...DEFAULT_SETTINGS,
+        location: "sha-tin"
+      })
+    ).toBe("update-badge");
+  });
+
+  test("only saves when rain alerts are toggled; the background reschedules polling", () => {
+    expect(
+      optionsSaveAction(DEFAULT_SETTINGS, {
+        ...DEFAULT_SETTINGS,
+        notifyRainNowcast: true
+      })
+    ).toBe("save-only");
+  });
+
   test("refreshes weather when language changes", () => {
     expect(
       optionsSaveAction(DEFAULT_SETTINGS, {

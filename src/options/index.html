@@ -78,6 +78,16 @@
                 >
               </span></label
             >
+            <label class="option-choice"
+              ><input type="checkbox" id="notifyRainNowcast" />
+              <span class="option-copy">
+                <span data-i18n="rainNowcastNotification">Rain alerts</span>
+                <small data-i18n="rainNowcastNotificationDescription"
+                  >Notify once when the Observatory expects rain in your district within two
+                  hours.</small
+                >
+              </span></label
+            >
           </div>
           <div class="notification-category-field">
             <div class="setting-copy">
@@ -170,6 +180,16 @@
           <div class="form-grid">
             <div class="field-row">
               <div class="setting-copy">
+                <label for="location" data-i18n="location">My district</label>
+                <small data-i18n="locationDescription"
+                  >Until you choose one, the temperature is the Observatory's reading and there is
+                  no rain forecast.</small
+                >
+              </div>
+              <select id="location"></select>
+            </div>
+            <div class="field-row">
+              <div class="setting-copy">
                 <label for="badgeMode" data-i18n="badgeMode">Badge mode</label>
                 <small data-i18n="badgeModeDescription"
                   >Auto shows the highest warning first, then temperature when no warning is
@@ -181,6 +201,21 @@
                 <option value="temperature" data-i18n="temperature">Temperature</option>
                 <option value="warning" data-i18n="warning">Warning</option>
                 <option value="off" data-i18n="off">Off</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <div class="setting-copy">
+                <label for="defaultRadarRangeKm" data-i18n="defaultRadarRange"
+                  >Default radar range</label
+                >
+                <small data-i18n="defaultRadarRangeDescription"
+                  >The range the radar and lightning maps show when the popup opens.</small
+                >
+              </div>
+              <select id="defaultRadarRangeKm">
+                <option value="256">256 km</option>
+                <option value="128">128 km</option>
+                <option value="64">64 km</option>
               </select>
             </div>
           </div>

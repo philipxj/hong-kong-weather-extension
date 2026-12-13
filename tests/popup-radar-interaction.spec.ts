@@ -238,6 +238,34 @@ test("loads the first radar image on a slow cold start without changing km", asy
   await expect(page.locator("#radar-playback-position")).not.toHaveText(loadedPosition ?? "");
 });
 
+test("opens radar on 64 km by default", async ({ page }) => {
+  await page.goto(popupUrl);
+  await expect(page.getByRole("button", { name: "64公里", exact: true })).toHaveAttribute(
+    "aria-selected",
+    "true"
+  );
+});
+
+for (const km of [256, 128] as const) {
+  test(`opens radar on the ${km} km default range from settings`, async ({ page }) => {
+    await page.addInitScript((defaultRadarRangeKm) => {
+      localStorage.setItem(
+        "hk-weather-alerts:sync:settings",
+        JSON.stringify({ language: "tc", defaultRadarRangeKm })
+      );
+    }, km);
+    await page.goto(popupUrl);
+    await expect(page.getByRole("button", { name: `${km}公里`, exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    await expect(page.locator("#imagery-image")).toHaveAttribute(
+      "src",
+      new RegExp(`test-range${km === 256 ? 0 : 1}-`)
+    );
+  });
+}
+
 for (const interaction of ["pointer", "Enter", "Space"] as const) {
   test(`restarts a selected radar range immediately with ${interaction}`, async ({ page }) => {
     await page.goto(popupUrl);

@@ -25,6 +25,8 @@ interface OptionsCopy {
   currentRefreshMinutesDescription: string;
   dataSource: string;
   dataSourceValue: string;
+  defaultRadarRange: string;
+  defaultRadarRangeDescription: string;
   disclaimer: string;
   disclaimerValue: string;
   display: string;
@@ -32,6 +34,9 @@ interface OptionsCopy {
   englishDescription: string;
   githubRepository: string;
   language: string;
+  location: string;
+  locationDefault: string;
+  locationDescription: string;
   notificationChangesOnlyDescription: string;
   notificationWarningCategories: string;
   notificationWarningCategoriesDescription: string;
@@ -52,6 +57,8 @@ interface OptionsCopy {
   notifications: string;
   off: string;
   options: string;
+  rainNowcastNotification: string;
+  rainNowcastNotificationDescription: string;
   refreshIntervals: string;
   saveSettings: string;
   saved: string;
@@ -106,6 +113,8 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     currentRefreshMinutesDescription: "控制現時氣溫、濕度及紫外線指數隔多久重新更新。",
     dataSource: "資料來源",
     dataSourceValue: "香港天文台開放數據",
+    defaultRadarRange: "預設雷達範圍",
+    defaultRadarRangeDescription: "打開彈出視窗時雷達及閃電圖預設顯示的範圍。",
     disclaimer: "免責聲明",
     disclaimerValue: "獨立工具，並非由香港天文台營運、認可或支持。",
     display: "顯示",
@@ -113,6 +122,10 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     englishDescription: "設定頁、popup 文字及天文台連結使用英文。",
     githubRepository: "GitHub",
     language: "語言",
+    location: "我的地區",
+    locationDefault: "請選擇地區",
+    locationDescription:
+      "未選擇時，氣溫用天文台總部讀數，不顯示降雨預報。選擇後，現時氣溫、工具列徽章及降雨預報會改用所選地區；濕度及紫外線指數只有全港讀數。",
     notificationChangesOnlyDescription:
       "通知只會在警告狀態有變化時發出；已經生效中的警告不會每次更新都彈出。",
     notificationWarningCategories: "通知警告種類",
@@ -135,6 +148,9 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     notifications: "通知",
     off: "關閉",
     options: "設定",
+    rainNowcastNotification: "降雨提示",
+    rainNowcastNotificationDescription:
+      "天文台預測所選地區未來兩小時會下雨時通知一次。背景每 15 分鐘檢查一次，通常只下載所選地區附近約 100 KB 數據；如分段下載失敗而又可能下雨，會改為下載完整的 2.7 MB 檔案。",
     refreshIntervals: "更新間隔",
     saveSettings: "儲存設定",
     saved: "已儲存",
@@ -188,6 +204,8 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     currentRefreshMinutesDescription: "控制现时气温、湿度及紫外线指数隔多久重新更新。",
     dataSource: "资料来源",
     dataSourceValue: "香港天文台开放数据",
+    defaultRadarRange: "默认雷达范围",
+    defaultRadarRangeDescription: "打开弹出窗口时雷达及闪电图默认显示的范围。",
     disclaimer: "免责声明",
     disclaimerValue: "独立工具，并非由香港天文台营运、认可或支持。",
     display: "显示",
@@ -195,6 +213,10 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     englishDescription: "设置页、popup 文字及天文台链接使用英文。",
     githubRepository: "GitHub",
     language: "语言",
+    location: "我的地区",
+    locationDefault: "请选择地区",
+    locationDescription:
+      "未选择时，气温用天文台总部读数，不显示降雨预报。选择后，现时气温、工具栏徽章及降雨预报会改用所选地区；湿度及紫外线指数只有全港读数。",
     notificationChangesOnlyDescription:
       "通知只会在警告状态有变化时发出；已经生效中的警告不会每次更新都弹出。",
     notificationWarningCategories: "通知警告种类",
@@ -217,6 +239,9 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     notifications: "通知",
     off: "关闭",
     options: "设置",
+    rainNowcastNotification: "降雨提示",
+    rainNowcastNotificationDescription:
+      "天文台预测所选地区未来两小时会下雨时通知一次。后台每 15 分钟检查一次，通常只下载所选地区附近约 100 KB 数据；如分段下载失败而又可能下雨，会改为下载完整的 2.7 MB 文件。",
     refreshIntervals: "更新间隔",
     saveSettings: "保存设置",
     saved: "已保存",
@@ -271,6 +296,9 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
       "Controls how often current temperature, humidity, and UV index refresh.",
     dataSource: "Data source",
     dataSourceValue: "Hong Kong Observatory Open Data",
+    defaultRadarRange: "Default radar range",
+    defaultRadarRangeDescription:
+      "The range the radar and lightning maps show when the popup opens.",
     disclaimer: "Disclaimer",
     disclaimerValue:
       "Independent utility. Not affiliated with or endorsed by the Hong Kong Observatory.",
@@ -279,6 +307,10 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     englishDescription: "Use English for settings, popup labels, and Observatory links.",
     githubRepository: "GitHub",
     language: "Language",
+    location: "My district",
+    locationDefault: "Choose a district",
+    locationDescription:
+      "Until you choose one, the temperature is the Observatory's reading and there is no rain forecast. Once chosen, the current temperature, toolbar badge and rain forecast use that district. Humidity and UV index are territory-wide only.",
     notificationChangesOnlyDescription:
       "Notifications are sent only when warning status changes. Existing active warnings do not notify on every refresh.",
     notificationWarningCategories: "Warning types",
@@ -301,6 +333,9 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     notifications: "Notifications",
     off: "Off",
     options: "Options",
+    rainNowcastNotification: "Rain alerts",
+    rainNowcastNotificationDescription:
+      "Notify once when the Observatory expects rain in your district within two hours. The background checks every 15 minutes, usually downloading only about 100 KB near your district; if that partial download fails while rain is likely, it falls back to the full 2.7 MB file.",
     refreshIntervals: "Refresh intervals",
     saveSettings: "Save settings",
     saved: "Saved",
