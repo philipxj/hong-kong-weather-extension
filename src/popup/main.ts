@@ -449,8 +449,6 @@ async function load({ force = false }: { force?: boolean } = {}): Promise<void> 
     }
 
     state.data = await refreshThroughBackground(force);
-    render();
-    if (hasChosenDistrict()) void loadRainNowcast(force);
   } catch (error) {
     const cached = await getCachedWeather();
     if (cached && cachedMatchesSettings(cached)) {
@@ -461,13 +459,15 @@ async function load({ force = false }: { force?: boolean } = {}): Promise<void> 
           message: errorMessage(error, copy().unableToLoad)
         }
       };
-      render();
     } else {
       renderFatalError(error);
+      return;
     }
   } finally {
     setUpdating(false);
   }
+  render();
+  if (hasChosenDistrict()) void loadRainNowcast(force);
 }
 
 /** The nowcast is a separate, slower download, so it fills in after the rest of the popup. */

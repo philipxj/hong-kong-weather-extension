@@ -137,7 +137,7 @@ export function rainNowcastDownloadIsFresh(
   now: number,
   ttlMs: number
 ): boolean {
-  if (!nowcast || nowcast.locationId !== locationId) return false;
+  if (!rainNowcastIsCurrent(nowcast, locationId, now)) return false;
   const fetchedAt = Date.parse(nowcast.fetchedAt);
   return Number.isFinite(fetchedAt) && fetchedAt <= now && now - fetchedAt <= ttlMs;
 }

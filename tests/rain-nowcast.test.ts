@@ -1,3 +1,4 @@
+import { rainNowcastView } from "../src/popup/location-reading";
 import { describe, expect, test } from "vitest";
 import {
   continuesAlertedSpell,
@@ -39,6 +40,20 @@ function nowcast(mm: number[], overrides: Partial<RainNowcast> = {}): RainNowcas
 }
 
 describe("rain nowcast parsing", () => {
+  test("keeps the widget hidden when only distant cells reach the rain threshold", () => {
+    const parsed = parseRainNowcastCsv(
+      csv([
+        ["202612031518", 22.31, 114.22, 0.49],
+        ["202612031518", 22.38, 114.18, 12]
+      ]),
+      22.31,
+      114.22
+    );
+    expect(parsed?.steps[0]?.rainfallMm).toBe(0.49);
+    const local = nowcast([], { ...parsed, locationId: "kwun-tong" });
+    expect(rainNowcastView(local, "kwun-tong", "tc", NOW)).toBeNull();
+  });
+
   test("takes the wettest grid point within 2.5 km for each half hour", () => {
     const parsed = parseRainNowcastCsv(
       csv([
@@ -141,6 +156,11 @@ describe("rain nowcast timing", () => {
     expect(rainNowcastIsCurrent(nowcast([0]), "sha-tin", NOW + 33 * MINUTE)).toBe(true);
     expect(rainNowcastIsCurrent(nowcast([0]), "sha-tin", NOW + 34 * MINUTE)).toBe(false);
     expect(rainNowcastIsCurrent(null, "sha-tin", NOW)).toBe(false);
+  });
+
+  test("retries a recently downloaded but expired forecast", () => {
+    const expired = nowcast([1], { updatedAt: "202612031400" });
+    expect(rainNowcastDownloadIsFresh(expired, "sha-tin", NOW, 10 * MINUTE)).toBe(false);
   });
 
   test("judges download freshness by when it was fetched", () => {
