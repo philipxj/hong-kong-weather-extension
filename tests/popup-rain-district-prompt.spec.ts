@@ -19,7 +19,12 @@ test.afterAll(async () => {
 /** 16:01 Hong Kong time; the mock nowcast was issued at 15:48 with rain from 16:18. */
 const NOW = new Date("2026-12-12T08:01:00Z");
 
-async function openPopup(page: Page, location: string, language = "tc"): Promise<void> {
+async function openPopup(
+  page: Page,
+  location: string,
+  language = "tc",
+  failWeather = false
+): Promise<void> {
   await page.clock.install({ time: NOW });
   await page.clock.pauseAt(new Date(NOW.getTime() + 1000));
   await page.route("https://www.hko.gov.hk/**", (route) =>
@@ -29,7 +34,7 @@ async function openPopup(page: Page, location: string, language = "tc"): Promise
     })
   );
   await page.addInitScript(
-    ([location, language]) => {
+    ([location, language, failWeather]) => {
       const ends = ["202612121618", "202612121648", "202612121718", "202612121748"];
       const weather = {
         language,
@@ -60,7 +65,10 @@ async function openPopup(page: Page, location: string, language = "tc"): Promise
           steps: [0, 1.2, 4, 12].map((rainfallMm, index) => ({ endTime: ends[index], rainfallMm }))
         }
       };
-      localStorage.setItem("hk-weather-alerts:local:weatherCache", JSON.stringify(weather));
+      localStorage.setItem(
+        "hk-weather-alerts:local:weatherCache",
+        JSON.stringify(failWeather ? { ...weather, rainNowcast: null } : weather)
+      );
       localStorage.setItem(
         "hk-weather-alerts:sync:settings",
         JSON.stringify({ location, language })
@@ -76,12 +84,18 @@ async function openPopup(page: Page, location: string, language = "tc"): Promise
           runtime: {
             getURL: (asset: string) => `/${asset}`,
             getManifest: () => ({ version: "test" }),
-            sendMessage: () => Promise.resolve({ ok: true, data: weather })
+            sendMessage: ({ type, force }: { type: string; force: boolean }) => {
+              if (failWeather && type === "refreshWeather") return Promise.resolve({ ok: false });
+              if (failWeather && force) {
+                weather.rainNowcast.steps = [{ endTime: "202612121618", rainfallMm: 0.5 }];
+              }
+              return Promise.resolve({ ok: true, data: weather });
+            }
           }
         }
       });
     },
-    [location, language] as const
+    [location, language, failWeather] as const
   );
   await page.setViewportSize({ width: 790, height: 438 });
   await page.goto(`${origin}/popup/index.html`);
@@ -156,4 +170,15 @@ test("fits the English prompt beside its dismiss button, clear of the warning ro
   expect(layout.prompt.right).toBeLessThanOrEqual(layout.current.right - 12);
   expect(layout.prompt.top).toBeGreaterThanOrEqual(layout.readings.bottom + 4);
   expect(layout.prompt.bottom).toBeLessThanOrEqual(layout.warning.top - 4);
+});
+
+test("shows district rain without warnings when weather fails on open and refresh", async ({
+  page
+}) => {
+  await openPopup(page, "kwun-tong", "tc", true);
+  const rain = page.locator("#rain-nowcast");
+  await expect(rain).toBeVisible();
+  await expect(rain).toHaveText("約 20 分鐘後有微雨，17:18 起轉大雨");
+  await page.locator("#refresh").click();
+  await expect(rain).toHaveText("30 分鐘內有微雨");
 });
