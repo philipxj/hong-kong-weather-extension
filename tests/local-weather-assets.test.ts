@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import {
   HKO_WARNING_ICON_PREFIXES,
   HKO_WEATHER_ICON_CODES,
+  toolbarWarningIconAssetPath,
   warningSignalIconAssetPath,
   warningSignalText,
   weatherIconAssetPath
@@ -33,6 +34,24 @@ describe("local weather assets", () => {
     );
     expect(signalIconPath({ badge: "T8", code: "TC8NE", type: "typhoon" })).toBe(
       "assets/hko/warning-icons/tc8ne.gif"
+    );
+  });
+
+  test("uses bundled toolbar assets and a compact number for cyclone signals", async () => {
+    const paths = [
+      toolbarWarningIconAssetPath({ badge: "冷", code: "WCOLD", type: "cold" }),
+      toolbarWarningIconAssetPath({ badge: "熱", code: "WHOT", type: "heat" }),
+      toolbarWarningIconAssetPath({ badge: "T8", code: "TC8NE", type: "typhoon" }),
+      toolbarWarningIconAssetPath({ badge: "T8", code: "WTCSGNL8", type: "typhoon" })
+    ];
+    expect(paths).toEqual([
+      "assets/hko/toolbar-warning-icons/cold.png",
+      "assets/hko/toolbar-warning-icons/vhot.png",
+      "assets/generated/toolbar-warning-tc8ne.png",
+      "assets/generated/toolbar-warning-tc8.png"
+    ]);
+    await Promise.all(
+      paths.map((path) => access(new URL(`../${path}`, import.meta.url), constants.F_OK))
     );
   });
 
