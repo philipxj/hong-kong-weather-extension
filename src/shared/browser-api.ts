@@ -99,6 +99,7 @@ export const browserApi = {
     }
   },
   alarms: {
+    get: (name: string) => extensionApi()?.alarms?.get?.(name) ?? Promise.resolve(undefined),
     create: (name: string, info: chrome.alarms.AlarmCreateInfo) =>
       extensionApi()?.alarms?.create(name, info) ?? Promise.resolve(),
     clear: (name: string) => extensionApi()?.alarms?.clear(name) ?? Promise.resolve(false),
@@ -114,7 +115,7 @@ export const browserApi = {
     setBadgeBackgroundColor: (details: BadgeBackgroundColorDetails) =>
       extensionApi()?.action?.setBadgeBackgroundColor(details) ?? Promise.resolve(),
     setBadgeTextColor: (details: BadgeTextColorDetails) =>
-      extensionApi()?.action?.setBadgeTextColor(details) ?? Promise.resolve(),
+      extensionApi()?.action?.setBadgeTextColor?.(details) ?? Promise.resolve(),
     setIcon: (details: IconDetails) =>
       extensionApi()?.action?.setIcon(details) ?? Promise.resolve(),
     setTitle: (details: TitleDetails) =>

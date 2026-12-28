@@ -12,6 +12,7 @@ import {
   refreshWeather,
   refreshWeatherWarnings,
   sendTestNotification,
+  TOOLBAR_BADGE_ALARM,
   updateBadge
 } from "./shared/weather-service";
 import type { Language, WeatherData } from "./shared/types";
@@ -24,6 +25,7 @@ const runRainNowcastTask = createInFlightTaskRunner<WeatherData | null>();
 browserApi.runtime.onInstalled(async (reason) => {
   if (reason === "install") await askForDistrict();
   await scheduleRefreshes();
+  await updateBadge();
   await refreshAndBadge(true);
 });
 
@@ -36,6 +38,7 @@ async function askForDistrict(): Promise<void> {
 
 browserApi.runtime.onStartup(async () => {
   await scheduleRefreshes();
+  await updateBadge();
   await refreshAndBadge(true);
 });
 
@@ -43,11 +46,15 @@ browserApi.storage.onChanged(async (changes, areaName) => {
   if (areaName === "sync" && changes.settings) {
     await scheduleRefreshes();
     await updateBadge();
+  } else if (areaName === "local" && changes.weatherCache) {
+    await updateBadge();
   }
 });
 
 browserApi.alarms.onAlarm(async (alarm) => {
-  if (alarm.name === "current-weather") {
+  if (alarm.name === TOOLBAR_BADGE_ALARM) {
+    await updateBadge();
+  } else if (alarm.name === "current-weather") {
     await refreshCurrentAndBadge();
   } else if (alarm.name === "weather-forecast") {
     await refreshForecastAndBadge();
@@ -71,6 +78,10 @@ type RuntimeMessageResponse =
   | { ok: false; error: string };
 
 browserApi.runtime.onMessage<RefreshWeatherMessage, RuntimeMessageResponse>(async (message) => {
+  if (message?.type === "updateBadge") {
+    await updateBadge();
+    return { ok: true };
+  }
   if (message?.type === "refreshWeather") {
     try {
       return { ok: true, data: await refreshAndBadge(message.force === true) };
@@ -137,7 +148,7 @@ async function refreshAndBadge(force: boolean): Promise<WeatherData> {
   return runRefreshTask(key, async () => {
     const data = await refreshWeather(settings, { force });
     const latestSettings = await getSettings();
-    if (data.language === latestSettings.language) await updateBadge(data, latestSettings);
+    if (data.language === latestSettings.language) await updateBadge();
     return data;
   });
 }
@@ -146,7 +157,7 @@ async function refreshCurrentAndBadge(): Promise<WeatherData> {
   return runRefreshTask("current", async () => {
     const settings = await getSettings();
     const data = await refreshCurrentWeather(settings);
-    await updateBadge(data, await getSettings());
+    await updateBadge();
     return data;
   });
 }
@@ -155,7 +166,7 @@ async function refreshForecastAndBadge(): Promise<WeatherData> {
   return runRefreshTask("forecast", async () => {
     const settings = await getSettings();
     const data = await refreshForecast(settings);
-    await updateBadge(data, await getSettings());
+    await updateBadge();
     return data;
   });
 }
@@ -164,7 +175,7 @@ async function refreshWarningsAndBadge(): Promise<WeatherData> {
   return runRefreshTask("warnings", async () => {
     const settings = await getSettings();
     const data = await refreshWeatherWarnings(settings);
-    await updateBadge(data, await getSettings());
+    await updateBadge();
     return data;
   });
 }

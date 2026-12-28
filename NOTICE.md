@@ -18,7 +18,7 @@ The source data and materials remain subject to the applicable terms, notices, c
 
 ## Branding
 
-The extension icon and local project artwork are project-specific assets. Do not use the Hong Kong Observatory logo, Government of the Hong Kong Special Administrative Region logos, DATA.GOV.HK marks, or other protected marks in this project unless explicit permission has been obtained and documented.
+The extension icon and local project artwork, including the compact numeric cyclone toolbar marks and generic warning fallback in `assets/generated/`, are project-specific MIT-licensed assets. The cyclone marks are deliberately designed with numbers at the top to remain above the browser badge. Do not use the Hong Kong Observatory logo, Government of the Hong Kong Special Administrative Region logos, DATA.GOV.HK marks, or other protected marks in this project unless explicit permission has been obtained and documented.
 
 ## Safety
 

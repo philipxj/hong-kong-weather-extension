@@ -1,7 +1,7 @@
 import type { LocationId } from "./hk-locations";
 
 export type Language = "tc" | "en" | "sc";
-export type BadgeMode = "auto" | "temperature" | "warning" | "off";
+export type BadgeMode = "auto" | "temperature" | "humidity" | "warning" | "off";
 export type RadarRangeKm = 256 | 128 | 64;
 export type NotificationWarningCategory =
   | "rain-amber"
@@ -62,6 +62,9 @@ export interface CurrentWeather {
   /** Every station temperature from rhrread; absent in caches written before 0.1.13. */
   temperatures?: StationReading[];
   humidity: number | null;
+  /** Station name for the territory-wide humidity reading, when supplied. */
+  humidityPlace?: string;
+  humidities?: StationReading[];
   uvIndex: number | string | null;
   uvDesc: string;
   rainfall: number | null;

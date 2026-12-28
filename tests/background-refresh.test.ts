@@ -22,6 +22,7 @@ const mockWeatherService = vi.hoisted(() => ({
   refreshForecast: vi.fn(),
   refreshWeather: vi.fn(),
   refreshWeatherWarnings: vi.fn(),
+  TOOLBAR_BADGE_ALARM: "toolbar-badge",
   updateBadge: vi.fn()
 }));
 
@@ -251,11 +252,21 @@ describe("background refresh coalescing", () => {
 
       await alarm({ name: alarmName });
 
-      expect(mockWeatherService.updateBadge).toHaveBeenCalledWith(data, {
-        ...settings(),
-        location: "sha-tin"
-      });
+      expect(mockWeatherService.updateBadge).toHaveBeenCalledWith();
+      expect(await mockWeatherService.getSettings()).toMatchObject({ location: "sha-tin" });
     }
+  });
+
+  test("uses the cache-only badge path for rotation alarms", async () => {
+    await import("../src/background");
+    const alarm = mockBrowserApi.alarmHandler;
+    if (!alarm) throw new Error("Missing alarm handler");
+    await alarm({ name: "toolbar-badge" });
+    expect(mockWeatherService.updateBadge).toHaveBeenCalledOnce();
+    expect(mockWeatherService.refreshWeather).not.toHaveBeenCalled();
+    expect(mockWeatherService.refreshCurrentWeather).not.toHaveBeenCalled();
+    expect(mockWeatherService.refreshWeatherWarnings).not.toHaveBeenCalled();
+    expect(mockWeatherService.refreshForecast).not.toHaveBeenCalled();
   });
 
   test("ignores a leftover rain nowcast alarm after rain alerts are turned off", async () => {
@@ -294,10 +305,7 @@ describe("background refresh coalescing", () => {
       await second;
     }
     expect(mockWeatherService.updateBadge).toHaveBeenCalledOnce();
-    expect(mockWeatherService.updateBadge).toHaveBeenLastCalledWith(englishData, {
-      ...settings(),
-      language: "en"
-    });
+    expect(mockWeatherService.updateBadge).toHaveBeenLastCalledWith();
   });
 });
 

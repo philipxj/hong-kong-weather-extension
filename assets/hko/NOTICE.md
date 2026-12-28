@@ -14,3 +14,5 @@ These icon files are not project artwork and are not licensed under this reposit
 Use of these materials is subject to the applicable Hong Kong Observatory intellectual property notice, disclaimer, and non-commercial use conditions. This extension is independent, unofficial, and not affiliated with, endorsed by, approved by, or recommended by the Hong Kong Observatory or the Government of the Hong Kong Special Administrative Region.
 
 The Hong Kong Observatory logo, Government logos, DATA.GOV.HK marks, and other protected marks are not included in this directory.
+
+`toolbar-warning-icons/` contains lossless PNG format conversions of the first frame of the corresponding bundled `warning-icons/` GIFs for browser action icons. The imagery and its existing HKO attribution and non-commercial use conditions are unchanged.
