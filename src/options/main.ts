@@ -2,10 +2,8 @@ import { optionsCopy } from "./options-copy";
 import {
   ALL_BADGE_WARNING_CATEGORIES,
   ALL_NOTIFICATION_WARNING_CATEGORIES,
-  getCachedWeather,
   getSettings,
-  saveSettings,
-  updateBadge
+  saveSettings
 } from "../shared/weather-service";
 import { optionsSaveAction } from "./save-action";
 import { browserApi } from "../shared/browser-api";
@@ -140,7 +138,10 @@ async function save(): Promise<void> {
     });
     if (!response?.ok) throw new Error(response?.error ?? "Refresh failed");
   } else if (action === "update-badge") {
-    await updateBadge(await getCachedWeather(), next);
+    const response = await browserApi.runtime.sendMessage<RefreshWeatherResponse>({
+      type: "updateBadge"
+    });
+    if (!response?.ok) throw new Error(response?.error ?? "Badge update failed");
   }
 
   Object.assign(settings, next);

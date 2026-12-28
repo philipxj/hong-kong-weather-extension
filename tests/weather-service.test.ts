@@ -37,7 +37,15 @@ describe("weather service normalization", () => {
 
   test("shows the current toolbar badge warning categories by default", () => {
     expect(DEFAULT_SETTINGS).toMatchObject({
-      badgeWarningCategories: ["rain-amber", "rain-red", "rain-black", "typhoon", "thunderstorm"]
+      badgeWarningCategories: [
+        "rain-amber",
+        "rain-red",
+        "rain-black",
+        "typhoon",
+        "thunderstorm",
+        "heat",
+        "cold"
+      ]
     });
   });
 
@@ -95,7 +103,15 @@ describe("weather service normalization", () => {
 
     try {
       await expect(getSettings()).resolves.toMatchObject({
-        badgeWarningCategories: ["rain-amber", "rain-red", "rain-black", "typhoon", "thunderstorm"]
+        badgeWarningCategories: [
+          "rain-amber",
+          "rain-red",
+          "rain-black",
+          "typhoon",
+          "thunderstorm",
+          "heat",
+          "cold"
+        ]
       });
     } finally {
       vi.unstubAllGlobals();
@@ -739,11 +755,13 @@ describe("weather service normalization", () => {
     expect(getSignalWarnings(weather.warnings)).toHaveLength(4);
   });
 
-  test("keeps auto badge readable by prioritizing warning over temperature", () => {
-    expect(formatActionBadgeText("auto", "黑", "28°")).toBe("黑");
-    expect(formatActionBadgeText("auto", "雷", "27°")).toBe("雷");
-    expect(formatActionBadgeText("auto", "T3", "28°")).toBe("T3");
-    expect(formatActionBadgeText("auto", "", "28°")).toBe("28°");
+  test("keeps auto badge focused on the rotating metric even with a warning", () => {
+    expect(formatActionBadgeText("auto", "黑", "28°", "75%", "temperature")).toBe("28°");
+    expect(formatActionBadgeText("auto", "雷", "27°", "75%", "humidity")).toBe("75%");
+    expect(formatActionBadgeText("auto", "T3", "", "75%", "temperature")).toBe("75%");
+    expect(formatActionBadgeText("auto", "", "28°", "", "humidity")).toBe("28°");
+    expect(formatActionBadgeText("humidity", "", "28°", "100%")).toBe("100%");
+    expect(formatActionBadgeText("off", "黑", "28°", "75%")).toBe("");
   });
 
   test("localizes toolbar warning badges for the active language", () => {
@@ -895,9 +913,9 @@ describe("weather service normalization", () => {
 
       await updateBadge(data, settings);
 
-      expect(setBadgeText).toHaveBeenCalledWith({ text: "雷" });
+      expect(setBadgeText).toHaveBeenCalledWith({ text: "28°" });
       const titleDetails = setTitle.mock.calls[0]?.[0] as { title?: string } | undefined;
-      expect(titleDetails?.title).toContain("警告 雷暴警告");
+      expect(titleDetails?.title).toContain("雷暴警告");
     } finally {
       vi.unstubAllGlobals();
     }
@@ -1102,7 +1120,7 @@ function cachedWeatherForBadge(currentOverrides: Partial<CurrentWeather> = {}): 
       ...currentOverrides
     },
     error: null,
-    fetchedAt: "2026-06-18T04:00:00.000Z",
+    fetchedAt: new Date().toISOString(),
     forecast: [],
     language: "tc" as const,
     stale: false,
