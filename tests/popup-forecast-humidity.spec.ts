@@ -90,7 +90,9 @@ async function openPopup(page: Page, language: Language): Promise<void> {
     },
     [weather, language] as const
   );
+  await page.setViewportSize({ width: 790, height: 484 });
   await page.goto(`${origin}/popup/index.html`);
+  await expect(page.locator("#hourly-unavailable")).toBeVisible();
   await expect(page.locator("#content")).toBeVisible();
   await expect(page.locator(".legacy-forecast-day")).toHaveCount(7);
   await expect(page.locator(".legacy-forecast-icon").first()).toHaveJSProperty("complete", true);
@@ -169,9 +171,9 @@ for (const language of ["tc", "en", "sc"] as const) {
     expect(layout.forecastTop).toBeGreaterThanOrEqual(layout.panelBottom + 8);
     expect(layout.forecastTop).toBeGreaterThanOrEqual(layout.warningBottom + 8);
     expect(layout.footerTop).toBeGreaterThanOrEqual(layout.forecastBottom);
-    expect(layout.footerBottom).toBeLessThanOrEqual(438);
+    expect(layout.footerBottom).toBeLessThanOrEqual(484);
     expect(layout.scrollWidth).toBeLessThanOrEqual(790);
-    expect(layout.scrollHeight).toBeLessThanOrEqual(438);
+    expect(layout.scrollHeight).toBeLessThanOrEqual(484);
     await expect(page.locator("#hong-kong-time")).toBeVisible();
     await expect(page.locator("#last-updated")).toBeVisible();
   });

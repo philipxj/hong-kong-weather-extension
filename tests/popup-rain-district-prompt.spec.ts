@@ -86,7 +86,26 @@ async function openPopup(
             getManifest: () => ({ version: "test" }),
             sendMessage: ({ type, force }: { type: string; force: boolean }) => {
               if (failWeather && type === "refreshWeather") return Promise.resolve({ ok: false });
-              if (failWeather && force) {
+              if (type === "refreshHourlyForecast") {
+                if (!failWeather) return Promise.resolve({ ok: true, hourly: null });
+                const now = Date.now();
+                const hour = 60 * 60_000;
+                return Promise.resolve({
+                  ok: true,
+                  hourly: {
+                    stationCode: "KTG",
+                    issuedAt: now - 60_000,
+                    fetchedAt: now,
+                    hours: Array.from({ length: 7 }, (_, index) => ({
+                      time: Math.floor(now / hour) * hour + index * hour,
+                      temperature: (force ? 22 : 21) + index,
+                      humidity: 75,
+                      icon: 51
+                    }))
+                  }
+                });
+              }
+              if (failWeather && type === "refreshRainNowcast" && force) {
                 weather.rainNowcast.steps = [{ endTime: "202612121618", rainfallMm: 0.5 }];
               }
               return Promise.resolve({ ok: true, data: weather });
@@ -172,13 +191,20 @@ test("fits the English prompt beside its dismiss button, clear of the warning ro
   expect(layout.prompt.bottom).toBeLessThanOrEqual(layout.warning.top - 4);
 });
 
-test("shows district rain without warnings when weather fails on open and refresh", async ({
+test("loads district rain and hourly forecast when weather fails on open and refresh", async ({
   page
-}) => {
+}, testInfo) => {
   await openPopup(page, "kwun-tong", "tc", true);
   const rain = page.locator("#rain-nowcast");
   await expect(rain).toBeVisible();
   await expect(rain).toHaveText("約 20 分鐘後有微雨，17:18 起轉大雨");
+  await expect(page.locator(".hourly-column")).toHaveCount(7);
+  await expect(page.locator(".hourly-temperature-label").first()).toHaveText("21°C");
+  await page.screenshot({
+    path: testInfo.outputPath("rain-hourly-cached-fallback.png"),
+    fullPage: true
+  });
   await page.locator("#refresh").click();
   await expect(rain).toHaveText("30 分鐘內有微雨");
+  await expect(page.locator(".hourly-temperature-label").first()).toHaveText("22°C");
 });

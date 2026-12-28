@@ -33,6 +33,8 @@ jobs:
         if: always()
         with:
           name: ui-e2e-screenshots
-          path: test-results/**/*.png
+          path: |
+            test-results/**/*.png
+            test-results/**/*.webm
           if-no-files-found: ignore
           retention-days: 14

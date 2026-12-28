@@ -2268,3 +2268,235 @@ html[lang="en"] .legacy-forecast-date {
 .imagery-card.is-expanded[data-panel="lightning"] .imagery-toolbar {
   right: 15px;
 }
+
+/* Keep the original 790px Overview intact; add up to 160px below the daily row.
+   Browser windows shorter than the desired popup height can scroll vertically. */
+html.popup-page.hourly-popup {
+  --hourly-space: 160px;
+}
+html.popup-page.hourly-popup-unavailable {
+  --hourly-space: 46px;
+}
+html.popup-page.hourly-popup,
+html.popup-page.hourly-popup body.popup-page,
+.hourly-popup .popup-shell.legacy-weather {
+  height: calc(438px + var(--hourly-space));
+  max-height: 598px;
+}
+html.popup-page.hourly-popup {
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+html.popup-page.hourly-popup body.popup-page {
+  overflow: visible;
+}
+.hourly-popup .legacy-forecast {
+  bottom: calc(25px + var(--hourly-space));
+}
+
+.hourly-forecast {
+  position: absolute;
+  left: 0;
+  right: 26px;
+  bottom: 25px;
+  height: calc(var(--hourly-space, 160px) - 6px);
+  padding: 5px 7px;
+  background: var(--surface-card-strong);
+  border: 1px solid var(--border-soft);
+  border-radius: 9px;
+  box-shadow: 0 3px 10px rgba(31, 53, 76, 0.06);
+  color: var(--text-strong);
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.hourly-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto 24px 24px;
+  align-items: center;
+  gap: 5px;
+  min-height: 25px;
+}
+
+.hourly-title {
+  font-size: 14px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+.hourly-date {
+  text-align: center;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.hourly-range {
+  color: var(--text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.hourly-arrow {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #1766b6;
+  font-size: 26px;
+  line-height: 1;
+}
+.hourly-arrow:hover:not(:disabled) {
+  background: #e3eff9;
+}
+.hourly-arrow:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+.hourly-arrow:focus-visible,
+.hourly-viewport:focus-visible,
+.hourly-source:focus-visible {
+  outline: 2px solid #1766b6;
+  outline-offset: -2px;
+}
+
+.hourly-viewport {
+  position: relative;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  scroll-snap-type: x mandatory;
+  cursor: grab;
+  user-select: none;
+  margin-top: 2px;
+}
+.hourly-viewport::-webkit-scrollbar {
+  display: none;
+}
+.hourly-viewport.is-dragging {
+  scroll-snap-type: none;
+  cursor: grabbing;
+}
+.hourly-track {
+  position: relative;
+  display: flex;
+  height: 104px;
+  min-width: 100%;
+}
+.hourly-column {
+  display: grid;
+  grid-template-rows: 18px 46px 24px 16px;
+  justify-items: center;
+  align-items: center;
+  flex: 0 0 calc(100% / 7);
+  min-width: 0;
+  height: 104px;
+  scroll-snap-align: start;
+  scroll-snap-stop: normal;
+  border-radius: 6px;
+}
+.hourly-column.is-current-hour {
+  background: rgba(38, 138, 223, 0.13);
+}
+.hourly-column.is-new-day {
+  border-left: 1px dashed #6a93b3;
+}
+.hourly-time {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.is-current-hour .hourly-time {
+  color: #1766b6;
+}
+.is-new-day .hourly-time {
+  text-decoration: underline;
+  text-decoration-color: #6a93b3;
+  text-underline-offset: 3px;
+}
+.hourly-chart {
+  position: absolute;
+  top: 18px;
+  left: 0;
+  width: 100%;
+  height: 46px;
+  pointer-events: none;
+}
+.hourly-temperature-line {
+  fill: none;
+  stroke: #1766b6;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.hourly-temperature-dot {
+  fill: #fff;
+  stroke: #1766b6;
+  stroke-width: 2;
+}
+.hourly-temperature-label {
+  fill: var(--text-strong);
+  font:
+    700 14px Arial,
+    sans-serif;
+  text-anchor: middle;
+}
+.hourly-weather-icon {
+  grid-row: 3;
+  width: 25px;
+  height: 25px;
+  object-fit: contain;
+  text-align: center;
+}
+.hourly-missing {
+  color: var(--text-muted);
+}
+.hourly-humidity {
+  grid-row: 4;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: #246d93;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.hourly-droplet {
+  width: 8px;
+  height: 11px;
+  fill: #3395dc;
+}
+.hourly-source {
+  display: block;
+  color: var(--text-muted);
+  font-size: 9px;
+  text-align: right;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.hourly-source:hover {
+  text-decoration: underline;
+}
+.hourly-unavailable {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.hourly-unavailable .hourly-header {
+  display: block;
+  min-height: auto;
+}
+.hourly-unavailable-message {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .hourly-viewport {
+    scroll-behavior: auto;
+  }
+}
+
+.hourly-forecast[hidden],
+.hourly-forecast [hidden] {
+  display: none !important;
+}
