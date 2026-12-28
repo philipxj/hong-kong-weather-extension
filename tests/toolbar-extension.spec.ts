@@ -60,9 +60,15 @@ test("unpacked Chromium extension rotates cached metrics, cancels warnings and s
     // Chrome exposes action badge/title getters, but no getIcon. Validate
     // that native Chrome accepts each actual packaged icon; exact worker icon
     // selection/cancellation is covered by the action-mock regression tests.
-    await page.evaluate(
+    await worker.evaluate(
       async (paths) => {
-        for (const path of paths) await chrome.action.setIcon({ path });
+        for (const path of paths) {
+          const response = await fetch(chrome.runtime.getURL(path));
+          if (!response.ok) throw new Error("Missing packaged image: " + path);
+          const bitmap = await createImageBitmap(await response.blob());
+          bitmap.close();
+          await chrome.action.setIcon({ path });
+        }
       },
       [
         "assets/generated/toolbar-warning-tc8ne.png",
@@ -70,12 +76,21 @@ test("unpacked Chromium extension rotates cached metrics, cancels warnings and s
         "assets/hko/weather-icons/pic51.png"
       ]
     );
-    // Stop all test-profile observation network traffic.
+    // Stop HKO requests without intercepting the native setIcon binding's
+    // own bundled-image fetches (which must still succeed in the worker).
     await worker.evaluate(() => {
-      globalThis.fetch = () => {
-        const state = globalThis as typeof globalThis & { smokeFetches?: number };
-        state.smokeFetches = (state.smokeFetches ?? 0) + 1;
-        return Promise.reject(new Error("Offline deterministic smoke fixture"));
+      const realFetch = globalThis.fetch.bind(globalThis);
+      globalThis.fetch = (input, init) => {
+        const url = new URL(
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+          globalThis.location.href
+        );
+        if (url.hostname.endsWith(".weather.gov.hk") || url.hostname === "www.hko.gov.hk") {
+          const state = globalThis as typeof globalThis & { smokeFetches?: number };
+          state.smokeFetches = (state.smokeFetches ?? 0) + 1;
+          return Promise.reject(new Error("Offline deterministic smoke fixture"));
+        }
+        return realFetch(input, init);
       };
     });
     expect(
