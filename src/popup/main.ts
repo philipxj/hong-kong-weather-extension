@@ -110,6 +110,8 @@ const COPY: Record<
     expandImagery: string;
     fallbackWeather: string;
     forecastEmpty: string;
+    forecastHumidity: string;
+    humidityUnavailable: string;
     humidity: string;
     imageryExpandHint: string;
     imageryPreviewAction: string;
@@ -145,6 +147,8 @@ const COPY: Record<
     expandImagery: "放大",
     fallbackWeather: "香港天氣",
     forecastEmpty: "沒有九天天氣預報資料。",
+    forecastHumidity: "相對濕度",
+    humidityUnavailable: "未有資料",
     humidity: "相對濕度",
     imageryExpandHint: "連按圖像放大",
     imageryPreviewAction: "天氣圖像預覽，按左右方向鍵轉圖，按 Enter 放大或縮小",
@@ -179,6 +183,8 @@ const COPY: Record<
     expandImagery: "放大",
     fallbackWeather: "香港天气",
     forecastEmpty: "没有九天天气预报资料。",
+    forecastHumidity: "相对湿度",
+    humidityUnavailable: "未有资料",
     humidity: "相对湿度",
     imageryExpandHint: "连按图像放大",
     imageryPreviewAction: "天气图像预览，按左右方向键转图，按 Enter 放大或缩小",
@@ -213,6 +219,8 @@ const COPY: Record<
     expandImagery: "Expand",
     fallbackWeather: "Hong Kong Weather",
     forecastEmpty: "No forecast data available.",
+    forecastHumidity: "Relative humidity",
+    humidityUnavailable: "Unavailable",
     humidity: "Humidity",
     imageryExpandHint: "Double-click image to expand",
     imageryPreviewAction:
@@ -1300,7 +1308,19 @@ function renderForecast(forecast: ForecastDay[]): void {
     temp.className = "legacy-forecast-temp";
     temp.textContent = `${formatNumber(item.minTemp)}-${formatNumber(item.maxTemp)} ${copy().temperatureUnit}`;
 
-    row.append(date, icon, temp);
+    const humidity = document.createElement("div");
+    humidity.className = "legacy-forecast-humidity";
+    const humidityText = typeof item.humidity === "string" ? item.humidity.replace("-", "–") : "";
+    const humidityLabel = document.createElement("span");
+    humidityLabel.className = "legacy-forecast-humidity-label";
+    humidityLabel.textContent = `${copy().forecastHumidity}: ${humidityText || copy().humidityUnavailable}`;
+    const humidityValue = document.createElement("span");
+    humidityValue.className = "legacy-forecast-humidity-value";
+    humidityValue.textContent = humidityText || "—";
+    humidityValue.setAttribute("aria-hidden", "true");
+    humidity.append(humidityLabel, humidityValue);
+
+    row.append(date, icon, temp, humidity);
     els.forecastList.append(row);
   });
 }
