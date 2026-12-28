@@ -6,6 +6,13 @@ import {
   locationCoordinates,
   selectLocationTemperature
 } from "./hk-locations";
+import { createInFlightTaskRunner } from "./in-flight-task";
+import {
+  hourlyForecastIsFresh,
+  hourlyStationForLocation,
+  parseHourlyForecast,
+  type HourlyForecast
+} from "./hourly-forecast";
 import { hkoPageUrl } from "./hko-links";
 import { fetchHko } from "./hko-request";
 import {
@@ -291,6 +298,44 @@ function normalizeBadgeWarningCategories(
     }
   }
   return ALL_BADGE_WARNING_CATEGORIES.filter((category) => selected.has(category));
+}
+
+const runHourlyForecastTask = createInFlightTaskRunner<HourlyForecast | null>();
+
+/** Independent optional slice; the existing weather cache and alarms are unchanged. */
+export async function refreshHourlyForecast(
+  settings: Pick<Settings, "location">,
+  { force = false } = {}
+): Promise<HourlyForecast | null> {
+  const station = hourlyStationForLocation(settings.location);
+  if (!station) return null;
+  return runHourlyForecastTask(station.code, async () => {
+    const key = `hourlyForecast:${station.code}`;
+    try {
+      const stored = await browserApi.storage.local.get<HourlyForecast>(key);
+      const cached = stored[key];
+      if (!force && hourlyForecastIsFresh(cached, station.code)) return cached ?? null;
+      const raw = await fetchHko<unknown>(
+        `https://maps.weather.gov.hk/ocf/dat/${station.code}.xml`,
+        {
+          timeoutMs: 8_000,
+          retryDelaysMs: [250],
+          readResponse: (response) => response.json() as Promise<unknown>
+        }
+      );
+      const forecast = parseHourlyForecast(raw, station.code);
+      if (!forecast) return null;
+      // An out-of-order or rolled-back response must not replace a newer issue.
+      if (cached && cached.issuedAt > forecast.issuedAt) {
+        return hourlyForecastIsFresh(cached, station.code) ? cached : null;
+      }
+      await browserApi.storage.local.set({ [key]: forecast });
+      return forecast;
+    } catch {
+      // This optional source must never hide the seven-day forecast.
+      return null;
+    }
+  });
 }
 
 export async function getCachedWeather(): Promise<WeatherData | null> {

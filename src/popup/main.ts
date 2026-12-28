@@ -1,3 +1,5 @@
+import { HourlyStrip } from "./hourly-strip";
+import { hourlyStationForLocation, type HourlyForecast } from "../shared/hourly-forecast";
 import { browserApi } from "../shared/browser-api";
 import { hkoPageUrl } from "../shared/hko-links";
 import { createInFlightTaskRunner } from "../shared/in-flight-task";
@@ -319,6 +321,9 @@ const els = {
   specialWeatherTitle: query<HTMLElement>("#special-weather-title")
 };
 
+const hourlyStrip = new HourlyStrip(query("#hourly-forecast"));
+let hourlyLoadGeneration = 0;
+
 query<HTMLButtonElement>("#refresh").addEventListener("click", () => {
   void load({ force: true });
 });
@@ -475,7 +480,36 @@ async function load({ force = false }: { force?: boolean } = {}): Promise<void> 
     }
   } finally {
     setUpdating(false);
+    if (state.data) void loadHourlyForecast(force);
   }
+}
+
+/** Load separately so a slow or undocumented OCF source cannot block the Overview. */
+async function loadHourlyForecast(force: boolean): Promise<void> {
+  const settings = state.settings;
+  if (!settings) return;
+  const station = hourlyStationForLocation(settings.location);
+  const generation = ++hourlyLoadGeneration;
+  let forecast: HourlyForecast | null = null;
+  try {
+    const response = await browserApi.runtime.sendMessage<{
+      ok: boolean;
+      hourly?: HourlyForecast | null;
+    }>({
+      type: "refreshHourlyForecast",
+      force
+    });
+    if (response?.ok) forecast = response.hourly ?? null;
+  } catch {
+    // Keep the daily forecast accessible when the optional regional source fails.
+  }
+  if (
+    generation !== hourlyLoadGeneration ||
+    state.settings?.location !== settings.location ||
+    state.settings?.language !== settings.language
+  )
+    return;
+  hourlyStrip.set(forecast, station, settings.language);
 }
 
 /** The nowcast is a separate, slower download, so it fills in after the rest of the popup. */
@@ -1350,6 +1384,7 @@ function scheduleNextHongKongTimeTick(): void {
     renderHongKongTime();
     // Rain timing is relative to now; drop elapsed half hours and runs that have gone stale.
     if (state.data) renderRainNowcastFor(state.data);
+    hourlyStrip.tick();
     scheduleNextHongKongTimeTick();
   }, millisecondsUntilNextMinute(new Date()));
 }

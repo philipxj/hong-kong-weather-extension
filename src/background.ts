@@ -8,12 +8,14 @@ import {
   type NotificationTestResult,
   refreshCurrentWeather,
   refreshForecast,
+  refreshHourlyForecast,
   refreshRainNowcast,
   refreshWeather,
   refreshWeatherWarnings,
   sendTestNotification,
   updateBadge
 } from "./shared/weather-service";
+import type { HourlyForecast } from "./shared/hourly-forecast";
 import type { Language, WeatherData } from "./shared/types";
 
 const FORECAST_REFRESH_MINUTES = 120;
@@ -66,6 +68,7 @@ interface RefreshWeatherMessage {
 
 type RuntimeMessageResponse =
   | { ok: true; data: WeatherData | null }
+  | { ok: true; hourly: HourlyForecast | null }
   | { ok: true; notification: NotificationTestResult }
   | { ok: true }
   | { ok: false; error: string };
@@ -80,6 +83,12 @@ browserApi.runtime.onMessage<RefreshWeatherMessage, RuntimeMessageResponse>(asyn
         error: error instanceof Error ? error.message : "Refresh failed"
       };
     }
+  }
+  if (message?.type === "refreshHourlyForecast") {
+    return {
+      ok: true,
+      hourly: await refreshHourlyForecast(await getSettings(), { force: message.force === true })
+    };
   }
   if (message?.type === "refreshRainNowcast") {
     const settings = await getSettings();
