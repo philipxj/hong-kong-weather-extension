@@ -14,5 +14,11 @@
     "target": "ES2022",
     "types": ["chrome", "node"]
   },
-  "include": ["src", "tests", "vite.config.ts", "playwright.config.mjs"]
+  "include": [
+    "src",
+    "tests",
+    "vite.config.ts",
+    "playwright.config.mjs",
+    "playwright.smoke.config.ts"
+  ]
 }

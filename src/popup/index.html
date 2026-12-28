@@ -237,6 +237,48 @@
           <div id="forecast-list" class="legacy-forecast-list"></div>
         </section>
 
+        <section id="hourly-forecast" class="hourly-forecast" aria-labelledby="hourly-title" hidden>
+          <div class="hourly-header">
+            <span id="hourly-title" class="hourly-title"></span>
+            <span id="hourly-date" class="hourly-date" aria-live="polite"></span>
+            <span id="hourly-range" class="hourly-range"></span>
+            <button
+              id="hourly-previous"
+              type="button"
+              class="hourly-arrow"
+              aria-controls="hourly-viewport"
+              disabled
+            >
+              ‹
+            </button>
+            <button
+              id="hourly-next"
+              type="button"
+              class="hourly-arrow"
+              aria-controls="hourly-viewport"
+              disabled
+            >
+              ›
+            </button>
+          </div>
+          <div id="hourly-viewport" class="hourly-viewport" tabindex="0" role="region">
+            <div id="hourly-track" class="hourly-track" role="list"></div>
+          </div>
+          <div
+            id="hourly-unavailable"
+            class="hourly-unavailable-message"
+            role="status"
+            hidden
+          ></div>
+          <a
+            id="hourly-source"
+            class="hourly-source"
+            href="https://maps.weather.gov.hk/ocf/help_e.html"
+            target="_blank"
+            rel="noopener noreferrer"
+          ></a>
+        </section>
+
         <div class="legacy-meta" aria-live="polite">
           <span class="legacy-meta-status">
             <span id="updating" class="updating" hidden>Updating...</span>

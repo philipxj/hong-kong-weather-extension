@@ -111,7 +111,7 @@ Implementation notes:
 
 - Fetching is centralized in `src/shared/weather-service.ts`.
 - HKO requests pass through `src/shared/hko-request.ts`. It accepts only HTTPS
-  URLs on `data.weather.gov.hk`, `www.weather.gov.hk`, and `www.hko.gov.hk`.
+  URLs on `data.weather.gov.hk`, `www.weather.gov.hk`, and `www.hko.gov.hk`; only station data paths are accepted on `maps.weather.gov.hk`.
 - Each request attempt times out after 10 seconds. Network errors, timeouts,
   HTTP 429, and HTTP 5xx responses retry at most twice with bounded 250 ms and
   750 ms delays. Schema/parse failures and other HTTP 4xx responses do not
@@ -162,3 +162,94 @@ Current Chromium MV3 host permissions are declared in `manifests/chromium.json`:
 When porting to another browser, keep API access behind `src/shared/browser-api.ts`
 where browser extension APIs differ, and keep HKO fetch URL changes reflected in
 this file.
+
+## Automatic regional hourly forecast (OCF / ARWF)
+
+The optional Overview strip requests the Hong Kong Observatory's automatic
+regional forecast separately from the official seven-day forecast. It is
+model-generated, not an observation or manually issued official forecast.
+The documented product and current station selector are:
+
+- [HKO product notes](https://maps.weather.gov.hk/ocf/help_e.html)
+- [HKO text-only station selector](https://maps.weather.gov.hk/ocf/text_e.html)
+- [HKO station register](https://www.weather.gov.hk/en/cis/stn.htm)
+
+The internal, **unversioned** website resource
+`https://maps.weather.gov.hk/ocf/dat/{StationCode}.xml` returned HTTP 200,
+`text/xml; charset=utf-8`, and actual JSON on 28 December 2026. It is not
+a documented Open Data API; the path, format, station coverage and values
+may change without notice. All 19 selected station IDs were independently
+queried; the existing district temperature-station mappings are retained:
+
+| Location | OCF station |
+| --- | --- |
+| Default | HKO (Hong Kong Observatory) |
+| Central & Western | HKP |
+| Wan Chai | HPV |
+| Eastern | SKW |
+| Southern | HKS |
+| Yau Tsim Mong | KP |
+| Sham Shui Po | SSP |
+| Kowloon City | KLT |
+| Wong Tai Sin | WTS |
+| Kwun Tong | KTG |
+| Kwai Tsing | TY1 |
+| Tsuen Wan | TW |
+| Tuen Mun | TUN |
+| Yuen Long | YLP |
+| North | TKL |
+| Tai Po | TPO |
+| Sha Tin | SHA |
+| Sai Kung | JKB |
+| Islands | HKA |
+
+Observed fields: matching `StationCode`, `Latitude`, `Longitude`,
+`LastModified` (HKT YYYYMMDDHHmmss), `ModelTime`, and
+`HourlyWeatherForecast[]` with `ForecastHour` (HKT YYYYMMDDHH),
+`ForecastTemperature`, optional `ForecastRelativeHumidity`, optional
+`ForecastWeather`. The full feeds had 219 hourly records; the other ten
+temperature-station feeds had 218. Some station files did not have humidity
+or weather-icon codes at all. No other station is substituted: absent
+individual measurements are shown as unavailable. There is no interpolation
+between missing hours or extrapolation of icons across periods.
+The full feeds had weather codes at 02, 05, 08, 11, 14, 17, 20, 23 HKT.
+The product notes specify corresponding three-hour periods; the adapter treats
+each observed terminal hour as the end of its 00–02, 03–05, etc. interval
+and never borrows from adjacent periods. The icon mapping assumes this
+observed convention; no versioned timestamp-anchor contract exists.
+Extra documented night code variants use a generic night-cloud pictogram,
+not a guessed moon phase.
+
+The product notes state forecasts normally update around noon and midnight.
+The tested files' payloads reported 20261228093208 HKT and model timestamp
+2026122700; do not assume the issue arrives at an exact wall-clock hour.
+Cache each station separately with the source issue time and fetch time.
+On popup open reuse a valid cache for one hour; manual refresh forces a request.
+Concurrent requests coalesce by station. Reject a source issue older than
+18 hours (12h nominal interval plus 6h delay tolerance), a future issue beyond
+five minutes, the wrong station, malformed response, or no usable upcoming
+hours. Cache age never extends the source issue's validity. A failed fetch
+does not overwrite the daily forecast or replace a newer issue. Only the
+background service worker performs this optional request; scrolling does not
+fetch or change data. The minute clock drops elapsed or expired hours.
+
+The new single-host permission in both Chromium/Firefox manifests is
+`https://maps.weather.gov.hk/ocf/dat/*`. WebExtension host permissions may
+be interpreted at origin scope; the HKO request validator independently
+restricts this origin to the station JSON file paths. No new third-party
+backend, broad wildcard or remote script is used. The raw HTTP response
+does not advertise CORS; the production extension's host permission is
+needed rather than relying on public web-page CORS.
+
+The HKO [IP notice](https://www.hko.gov.hk/en/readme/readme.htm) and
+[non-commercial conditions](https://www.hko.gov.hk/en/appweb/applink.htm)
+apply to website materials including its subdomains, with attribution,
+accurate reproduction and disclaimer obligations. The popup identifies the
+station, HKO Automatic Regional Weather Forecast source, and HKSAR Government
+ownership. The source credit links directly to HKO's product notes, which
+explain the automatic model forecasts and how they differ from manually
+issued forecasts.
+For non-commercial use only; do not treat the OCF website feed as
+DATA.GOV.HK open data or as permission to commercialize it. Before any store
+publication verify the provider's current conditions and complete the notice
+requirements; prior written authorization is required for commercial use.
