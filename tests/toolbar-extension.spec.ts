@@ -57,20 +57,37 @@ test("unpacked Chromium extension rotates cached metrics, cancels warnings and s
     const extensionId = new URL(worker.url()).host;
     const page = await context.newPage();
     await page.goto(`chrome-extension://${extensionId}/options/index.html`);
-    // Stop all test-profile observation network traffic and record real successful setIcon calls.
-    // Chrome exposes action badge/title getters but no getIcon method.
+    // Chrome exposes action badge/title getters, but no getIcon. Validate
+    // that native Chrome accepts each actual packaged icon; exact worker icon
+    // selection/cancellation is covered by the action-mock regression tests.
+    await page.evaluate(
+      async (paths) => {
+        for (const path of paths) await chrome.action.setIcon({ path });
+      },
+      [
+        "assets/generated/toolbar-warning-tc8ne.png",
+        "assets/hko/toolbar-warning-icons/cold.png",
+        "assets/hko/weather-icons/pic51.png"
+      ]
+    );
+    // Stop all test-profile observation network traffic.
     await worker.evaluate(() => {
-      const original = chrome.action.setIcon.bind(chrome.action);
-      chrome.action.setIcon = async (details: Parameters<typeof chrome.action.setIcon>[0]) => {
-        await original(details);
-        await chrome.storage.local.set({ smokeIcon: details.path });
-      };
       globalThis.fetch = () => {
         const state = globalThis as typeof globalThis & { smokeFetches?: number };
         state.smokeFetches = (state.smokeFetches ?? 0) + 1;
         return Promise.reject(new Error("Offline deterministic smoke fixture"));
       };
     });
+    expect(
+      await worker.evaluate(async () => {
+        try {
+          await fetch("https://data.weather.gov.hk/");
+          return "";
+        } catch (error) {
+          return error instanceof Error ? error.message : "";
+        }
+      })
+    ).toBe("Offline deterministic smoke fixture");
     // Join the existing startup refresh rather than racing its cache writes.
     await page.evaluate(() => chrome.runtime.sendMessage({ type: "refreshWeather", force: true }));
     const weather: WeatherData = {
@@ -115,8 +132,7 @@ test("unpacked Chromium extension rotates cached metrics, cancels warnings and s
       .toMatchObject({
         text: "13°",
         color: [47, 95, 152, 255],
-        textColor: [255, 255, 255, 255],
-        icon: "assets/generated/toolbar-warning-tc8ne.png"
+        textColor: [255, 255, 255, 255]
       });
     const start = Date.now();
     const firstTitle = (await readAction(worker)).title;
@@ -137,8 +153,7 @@ test("unpacked Chromium extension rotates cached metrics, cancels warnings and s
       .toMatchObject({
         text: "75%",
         color: [0, 121, 107, 255],
-        textColor: [255, 255, 255, 255],
-        icon: "assets/generated/toolbar-warning-tc8ne.png"
+        textColor: [255, 255, 255, 255]
       });
     expect(
       await worker.evaluate(
@@ -153,17 +168,15 @@ test("unpacked Chromium extension rotates cached metrics, cancels warnings and s
         }),
       weather
     );
-    await expect
-      .poll(() => readAction(worker))
-      .toMatchObject({ text: "75%", icon: "assets/hko/toolbar-warning-icons/cold.png" });
+    await expect.poll(async () => (await readAction(worker)).title).not.toContain(cyclone.name);
+    expect((await readAction(worker)).title).toContain(cold.name);
+    expect((await readAction(worker)).text).toBe("75%");
     await worker.evaluate(
       (weather) => chrome.storage.local.set({ weatherCache: { ...weather, warnings: [] } }),
       weather
     );
-    await expect
-      .poll(() => readAction(worker))
-      .toMatchObject({ text: "75%", icon: "assets/hko/weather-icons/pic51.png" });
-    expect((await readAction(worker)).title).not.toContain(cold.name);
+    await expect.poll(async () => (await readAction(worker)).title).not.toContain(cold.name);
+    expect((await readAction(worker)).text).toBe("75%");
 
     // Actual options entry point in the packaged extension.
     await page.reload();
@@ -216,13 +229,12 @@ test("unpacked Chromium extension rotates cached metrics, cancels warnings and s
 
 async function readAction(worker: Worker) {
   return worker.evaluate(async () => {
-    const [text, color, textColor, title, stored] = await Promise.all([
+    const [text, color, textColor, title] = await Promise.all([
       chrome.action.getBadgeText({}),
       chrome.action.getBadgeBackgroundColor({}),
       chrome.action.getBadgeTextColor({}),
-      chrome.action.getTitle({}),
-      chrome.storage.local.get("smokeIcon")
+      chrome.action.getTitle({})
     ]);
-    return { text, color, textColor, title, icon: stored.smokeIcon };
+    return { text, color, textColor, title };
   });
 }
