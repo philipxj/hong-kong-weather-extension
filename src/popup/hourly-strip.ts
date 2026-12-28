@@ -16,7 +16,7 @@ const COPY = {
   tc: {
     title: "逐小時預報",
     range: "未來24小時",
-    source: "來源：香港天文台自動預報（非官方預報）· © 香港特區政府",
+    source: "來源：香港天文台自動分區天氣預報 · © 香港特區政府",
     previous: "較早3小時",
     next: "較後3小時",
     unavailable: "暫無此氣象站的逐小時預報",
@@ -30,7 +30,7 @@ const COPY = {
   sc: {
     title: "逐小时预报",
     range: "未来24小时",
-    source: "来源：香港天文台自动预报（非官方预报）· © 香港特区政府",
+    source: "来源：香港天文台自动分区天气预报 · © 香港特区政府",
     previous: "较早3小时",
     next: "较后3小时",
     unavailable: "暂无此气象站的逐小时预报",
@@ -44,7 +44,7 @@ const COPY = {
   en: {
     title: "Hourly forecast",
     range: "Next 24 hours",
-    source: "Source: HKO automatic model · unofficial forecast · © HKSAR Government",
+    source: "Source: HKO Automatic Regional Weather Forecast · © HKSAR Government",
     previous: "Previous 3 hours",
     next: "Next 3 hours",
     unavailable: "Hourly forecast unavailable for this station",

@@ -199,6 +199,17 @@ for (const [language, count] of [
     page
   }, testInfo) => {
     await openPopup(page, language, true, count);
+    const sourceCredit = {
+      tc: "香港天文台 · 來源：香港天文台自動分區天氣預報 · © 香港特區政府",
+      en: "Hong Kong Observatory · Source: HKO Automatic Regional Weather Forecast · © HKSAR Government",
+      sc: "香港天文台 · 来源：香港天文台自动分区天气预报 · © 香港特区政府"
+    }[language];
+    const source = page.locator("#hourly-source");
+    await expect(source).toBeVisible();
+    await expect(source).toHaveText(sourceCredit);
+    await expect(source).toHaveAttribute("href", "https://maps.weather.gov.hk/ocf/help_e.html");
+    await expect(source).toHaveAttribute("target", "_blank");
+    await expect(source).toHaveAttribute("rel", "noopener noreferrer");
     await expect(page.locator(".hourly-column")).toHaveCount(24);
     await expect(page.locator(".hourly-column.is-current-hour .hourly-time")).toHaveText("17:00");
     await expect(page.locator(".hourly-column").nth(1).locator(".hourly-humidity")).toHaveText(
