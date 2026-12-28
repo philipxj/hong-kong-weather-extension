@@ -1932,12 +1932,11 @@ html[lang="en"] .tropical-cyclone-description {
 .legacy-forecast-day {
   position: relative;
   display: grid;
-  grid-template-rows: 17px 35px 17px;
+  grid-template-rows: 15px 30px 15px 13px;
   justify-items: center;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
-  padding: 4px 3px 3px;
-  overflow: hidden;
+  padding: 2px 3px;
   background-color: rgba(255, 255, 255, 0.56);
   background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(236, 246, 252, 0.58));
   border: 1px solid var(--border-soft);
@@ -1969,7 +1968,7 @@ html[lang="en"] .tropical-cyclone-description {
   border-radius: 999px;
   font-size: 13px;
   font-weight: 700;
-  line-height: 17px;
+  line-height: 15px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1979,8 +1978,8 @@ html[lang="en"] .legacy-forecast-date {
 }
 
 .legacy-forecast-icon {
-  width: 35px;
-  height: 35px;
+  width: 30px;
+  height: 30px;
   display: block;
   padding: 2px;
   background: rgba(255, 255, 255, 0.6);
@@ -1991,17 +1990,43 @@ html[lang="en"] .legacy-forecast-date {
 
 .legacy-forecast-temp {
   max-width: 100%;
-  overflow: hidden;
   color: var(--text-strong);
   font-size: 13px;
   font-weight: 750;
-  line-height: 17px;
-  text-overflow: ellipsis;
+  line-height: 15px;
   white-space: nowrap;
 }
 
-html[lang="en"] .legacy-forecast-temp {
+.legacy-forecast-humidity {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  max-width: 100%;
+  color: #39799e;
   font-size: 11px;
+  font-weight: 600;
+  line-height: 13px;
+  white-space: nowrap;
+}
+
+.legacy-forecast-humidity::before {
+  width: 8px;
+  height: 10px;
+  flex: none;
+  content: "";
+  background: center / contain no-repeat
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 16'%3E%3Cpath fill='%2339799e' d='M6 0C4 3 0 7 0 10a6 6 0 0 0 12 0C12 7 8 3 6 0Z'/%3E%3C/svg%3E");
+}
+
+.legacy-forecast-humidity-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .legacy-meta {
