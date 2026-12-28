@@ -29,3 +29,12 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm test
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ui-e2e-screenshots
+          path: |
+            test-results/**/*.png
+            test-results/**/*.webm
+          if-no-files-found: ignore
+          retention-days: 14

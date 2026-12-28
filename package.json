@@ -19,6 +19,7 @@
     "test": "npm run typecheck && npm run lint && npm run test:unit && npm run test:layout && npm run build",
     "test:unit": "vitest run",
     "test:layout": "playwright test",
+    "test:smoke": "npm run package:chromium && playwright test --config playwright.smoke.config.ts",
     "typecheck": "node node_modules/@typescript/native/bin/tsc --noEmit"
   },
   "devDependencies": {

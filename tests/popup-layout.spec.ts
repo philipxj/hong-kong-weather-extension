@@ -1617,7 +1617,7 @@ async function fixtureHtml({
             </section>
             <section class="legacy-forecast">
               <div class="legacy-forecast-list">
-                ${days.map(([date, temp]) => `<div class="legacy-forecast-day"><div class="legacy-forecast-date">${date}</div><img class="legacy-forecast-icon" src="${ICON}" alt=""><div class="legacy-forecast-temp">${temp}</div></div>`).join("")}
+                ${days.map(([date, temp]) => `<div class="legacy-forecast-day"><div class="legacy-forecast-date">${date}</div><img class="legacy-forecast-icon" src="${ICON}" alt=""><div class="legacy-forecast-temp">${temp}</div><div class="legacy-forecast-humidity"><span class="legacy-forecast-humidity-value">90–100%</span></div></div>`).join("")}
               </div>
             </section>
             <div class="legacy-meta"><span class="legacy-meta-status"></span><span class="hong-kong-time">香港時間 18:44</span><span class="timestamp">13:30 更新</span></div>

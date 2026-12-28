@@ -21,6 +21,7 @@ interface OptionsCopy {
   badgeWarningCategoryTyphoon: string;
   badgeMode: string;
   badgeModeDescription: string;
+  humidity: string;
   currentRefreshMinutes: string;
   currentRefreshMinutesDescription: string;
   dataSource: string;
@@ -92,7 +93,7 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     auto: "自動",
     badgeWarningCategories: "徽章警告種類",
     badgeWarningCategoriesDescription:
-      "只有已選種類會顯示在工具列徽章；彈出視窗仍會顯示所有生效警告。",
+      "只有已選種類會顯示在工具列圖示或舊版工具列徽章；彈出視窗仍會顯示所有生效警告。",
     badgeWarningCategoryCold: "寒冷",
     badgeWarningCategoryFire: "火災危險",
     badgeWarningCategoryFlooding: "水浸",
@@ -108,7 +109,8 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     badgeWarningCategoryTyphoon: "熱帶氣旋",
     badgeMode: "徽章模式",
     badgeModeDescription:
-      "自動會優先顯示警告；沒有警告時顯示溫度。也可改為只顯示溫度、只顯示警告，或關閉徽章。",
+      "自動約每 30 秒交替顯示氣溫及濕度，圖示顯示最高優先的已選警告。也可只顯示氣溫、濕度、舊版警告徽章或關閉徽章。",
+    humidity: "濕度",
     currentRefreshMinutes: "現時天氣更新分鐘",
     currentRefreshMinutesDescription: "控制現時氣溫、濕度及紫外線指數隔多久重新更新。",
     dataSource: "資料來源",
@@ -130,7 +132,7 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
       "通知只會在警告狀態有變化時發出；已經生效中的警告不會每次更新都彈出。",
     notificationWarningCategories: "通知警告種類",
     notificationWarningCategoriesDescription:
-      "只為已選種類發出通知；彈出視窗及徽章仍會顯示所有生效警告。",
+      "只為已選種類發出通知；彈出視窗仍會顯示所有生效警告，工具列警告種類可獨立設定。",
     notificationWarningCategoryCold: "寒冷",
     notificationWarningCategoryFire: "火災危險",
     notificationWarningCategoryFlooding: "水浸",
@@ -165,7 +167,7 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     testNotificationSent: "已發出測試通知",
     traditionalChinese: "繁體中文",
     traditionalChineseDescription: "設定頁、popup 文字及天文台連結使用繁體中文。",
-    warning: "警告",
+    warning: "只顯示警告（舊版）",
     warningCancelled: "警告取消",
     warningCancelledDescription: "有警告取消時發出通知。",
     warningCheckMinutes: "警告檢查分鐘",
@@ -183,7 +185,7 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     auto: "自动",
     badgeWarningCategories: "徽章警告种类",
     badgeWarningCategoriesDescription:
-      "只有已选种类会显示在工具列徽章；弹出窗口仍会显示所有生效警告。",
+      "只有已选种类会显示在工具列图标或旧版工具列徽章；弹出窗口仍会显示所有生效警告。",
     badgeWarningCategoryCold: "寒冷",
     badgeWarningCategoryFire: "火灾危险",
     badgeWarningCategoryFlooding: "水浸",
@@ -199,7 +201,8 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     badgeWarningCategoryTyphoon: "热带气旋",
     badgeMode: "徽章模式",
     badgeModeDescription:
-      "自动会优先显示警告；没有警告时显示温度。也可改为只显示温度、只显示警告，或关闭徽章。",
+      "自动约每 30 秒交替显示气温及湿度，图标显示最高优先的已选警告。也可只显示气温、湿度、旧版警告徽章或关闭徽章。",
+    humidity: "湿度",
     currentRefreshMinutes: "现时天气更新分钟",
     currentRefreshMinutesDescription: "控制现时气温、湿度及紫外线指数隔多久重新更新。",
     dataSource: "资料来源",
@@ -221,7 +224,7 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
       "通知只会在警告状态有变化时发出；已经生效中的警告不会每次更新都弹出。",
     notificationWarningCategories: "通知警告种类",
     notificationWarningCategoriesDescription:
-      "只为已选种类发出通知；弹出窗口及徽章仍会显示所有生效警告。",
+      "只为已选种类发出通知；弹出窗口仍会显示所有生效警告，工具列警告种类可独立设置。",
     notificationWarningCategoryCold: "寒冷",
     notificationWarningCategoryFire: "火灾危险",
     notificationWarningCategoryFlooding: "水浸",
@@ -256,7 +259,7 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     testNotificationSent: "已发出测试通知",
     traditionalChinese: "繁體中文",
     traditionalChineseDescription: "设置页、popup 文字及天文台链接使用繁体中文。",
-    warning: "警告",
+    warning: "只显示警告（旧版）",
     warningCancelled: "警告取消",
     warningCancelledDescription: "有警告取消时发出通知。",
     warningCheckMinutes: "警告检查分钟",
@@ -274,7 +277,7 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     auto: "Auto",
     badgeWarningCategories: "Toolbar badge warning types",
     badgeWarningCategoriesDescription:
-      "Only selected types can appear on the toolbar badge. The popup still shows every active warning.",
+      "Only selected types can appear on the toolbar badge in legacy mode or on its icon. The popup still shows every active warning.",
     badgeWarningCategoryCold: "Cold",
     badgeWarningCategoryFire: "Fire danger",
     badgeWarningCategoryFlooding: "Flooding",
@@ -290,7 +293,8 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     badgeWarningCategoryTyphoon: "Tropical cyclone",
     badgeMode: "Badge mode",
     badgeModeDescription:
-      "Auto shows the highest warning first, then temperature when no warning is active. You can also force temperature, warning only, or hide the badge.",
+      "Auto alternates temperature and humidity about every 30 seconds. The icon shows the highest warning among selected active warnings. You can also choose temperature, humidity, the legacy warning-only badge, or hide the badge.",
+    humidity: "Humidity",
     currentRefreshMinutes: "Current weather refresh minutes",
     currentRefreshMinutesDescription:
       "Controls how often current temperature, humidity, and UV index refresh.",
@@ -315,7 +319,7 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
       "Notifications are sent only when warning status changes. Existing active warnings do not notify on every refresh.",
     notificationWarningCategories: "Warning types",
     notificationWarningCategoriesDescription:
-      "Only selected types send notifications. The popup and badge still show every active warning.",
+      "Only selected types send notifications. The popup still shows every active warning; toolbar warning types are independent.",
     notificationWarningCategoryCold: "Cold",
     notificationWarningCategoryFire: "Fire danger",
     notificationWarningCategoryFlooding: "Flooding",
@@ -354,7 +358,7 @@ export const OPTIONS_COPY: Record<Language, OptionsCopy> = {
     traditionalChinese: "繁體中文",
     traditionalChineseDescription:
       "Use Traditional Chinese for settings, popup labels, and Observatory links.",
-    warning: "Warning",
+    warning: "Warning only (legacy)",
     warningCancelled: "Warning cancelled",
     warningCancelledDescription: "Send a notification when an active warning is cancelled.",
     warningCheckMinutes: "Warning check minutes",

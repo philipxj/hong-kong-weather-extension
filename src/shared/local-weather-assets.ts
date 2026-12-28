@@ -85,6 +85,22 @@ export function warningSignalIconAssetPath(
   return prefix ? `${WARNING_ICON_ROOT}/${prefix}.gif` : "";
 }
 
+/** Bundled toolbar icons: lossless HKO PNGs and original compact cyclone number marks. */
+export function toolbarWarningIconAssetPath(
+  warning: Pick<WeatherWarning, "badge" | "code" | "type">
+): string {
+  const prefix = warningSignalIconPrefix(warning);
+  if (prefix.startsWith("tc")) return `assets/generated/toolbar-warning-${prefix}.png`;
+  if (warning.type === "typhoon") {
+    // Legacy HKO/cache codes can contain the signal number without a directional suffix.
+    const signal =
+      /^(?:WTCSGNL|TC|T)(10|[1389])(?:NE|NW|SE|SW)?$/i.exec(warning.code) ??
+      /^(?:TC|T)(10|[1389])$/i.exec(warning.badge);
+    if (signal) return `assets/generated/toolbar-warning-tc${signal[1]}.png`;
+  }
+  return prefix ? `assets/hko/toolbar-warning-icons/${prefix}.png` : "";
+}
+
 export function warningSignalIconPrefix(
   warning: Pick<WeatherWarning, "badge" | "code" | "type">
 ): string {

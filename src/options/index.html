@@ -93,8 +93,8 @@
             <div class="setting-copy">
               <span data-i18n="notificationWarningCategories">Warning types</span>
               <small data-i18n="notificationWarningCategoriesDescription"
-                >Only selected types send notifications. The popup and badge still show every active
-                warning.</small
+                >Only selected types send notifications. The popup still shows every active warning;
+                toolbar warning types are independent.</small
               >
             </div>
             <div class="warning-category-grid" role="group" aria-label="Warning types">
@@ -192,14 +192,15 @@
               <div class="setting-copy">
                 <label for="badgeMode" data-i18n="badgeMode">Badge mode</label>
                 <small data-i18n="badgeModeDescription"
-                  >Auto shows the highest warning first, then temperature when no warning is
-                  active.</small
+                  >Auto alternates temperature and humidity about every 30 seconds. The icon shows
+                  the highest selected active warning.</small
                 >
               </div>
               <select id="badgeMode">
                 <option value="auto" data-i18n="auto">Auto</option>
                 <option value="temperature" data-i18n="temperature">Temperature</option>
-                <option value="warning" data-i18n="warning">Warning</option>
+                <option value="humidity" data-i18n="humidity">Humidity</option>
+                <option value="warning" data-i18n="warning">Warning only (legacy)</option>
                 <option value="off" data-i18n="off">Off</option>
               </select>
             </div>
@@ -223,8 +224,8 @@
             <div class="setting-copy">
               <span data-i18n="badgeWarningCategories">Toolbar badge warning types</span>
               <small data-i18n="badgeWarningCategoriesDescription"
-                >Only selected types can appear on the toolbar badge. The popup still shows every
-                active warning.</small
+                >Only selected types can appear on the toolbar icon and legacy warning badge. The
+                popup still shows every active warning.</small
               >
             </div>
             <div

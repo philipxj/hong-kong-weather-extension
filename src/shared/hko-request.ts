@@ -54,7 +54,11 @@ export function validateHkoUrl(url: string): URL {
     throw new Error(`Untrusted HKO URL: ${url}`);
   }
 
-  if (!APPROVED_HKO_ORIGINS.has(parsed.origin)) {
+  const isOcfStation =
+    parsed.origin === "https://maps.weather.gov.hk" &&
+    /^\/ocf\/dat\/[A-Z0-9_]+\.xml$/.test(parsed.pathname) &&
+    !parsed.search;
+  if (!APPROVED_HKO_ORIGINS.has(parsed.origin) && !isOcfStation) {
     throw new Error(`Untrusted HKO URL: ${url}`);
   }
   return parsed;
