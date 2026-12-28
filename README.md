@@ -107,6 +107,18 @@ npm test
 
 This runs TypeScript checking, linting, unit tests, popup layout tests, and a production build.
 
+To smoke-test the packaged extension against the live Hong Kong Observatory (HKO) API:
+
+```bash
+npx playwright install chromium
+npm run test:smoke
+```
+
+The smoke test requires network access. It loads the release ZIP in Chromium, opens the
+extension popup for Kwun Tong, and checks the forecast fetched by the extension against
+HKO's live grid. The output records the forecast issue time, rainfall and popup result.
+Run it separately from the routine test gate because it depends on live HKO data.
+
 ## Contributing
 
 See `CONTRIBUTING.md` for development, testing, browser compatibility, and attribution expectations.

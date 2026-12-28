@@ -76,61 +76,62 @@ test("unpacked Chromium extension rotates cached metrics, cancels warnings and s
         "assets/hko/weather-icons/pic51.png"
       ]
     );
-    // Stop HKO requests without intercepting the native setIcon binding's
-    // own bundled-image fetches (which must still succeed in the worker).
-    await worker.evaluate(() => {
-      const realFetch = globalThis.fetch.bind(globalThis);
-      globalThis.fetch = (input, init) => {
-        const url = new URL(
-          typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
-          globalThis.location.href
-        );
-        if (url.hostname.endsWith(".weather.gov.hk") || url.hostname === "www.hko.gov.hk") {
-          const state = globalThis as typeof globalThis & { smokeFetches?: number };
-          state.smokeFetches = (state.smokeFetches ?? 0) + 1;
-          return Promise.reject(new Error("Offline deterministic smoke fixture"));
-        }
-        return realFetch(input, init);
-      };
-    });
-    expect(
-      await worker.evaluate(async () => {
-        try {
-          await fetch("https://data.weather.gov.hk/");
-          return "";
-        } catch (error) {
-          return error instanceof Error ? error.message : "";
-        }
-      })
-    ).toBe("Offline deterministic smoke fixture");
-    // Join the existing startup refresh rather than racing its cache writes.
-    await page.evaluate(() => chrome.runtime.sendMessage({ type: "refreshWeather", force: true }));
-    const weather: WeatherData = {
-      language: "tc",
-      fetchedAt: new Date().toISOString(),
-      stale: false,
-      error: null,
-      current: {
-        temperature: 15,
-        temperatures: [{ place: "沙田", value: 13 }],
-        humidity: 75,
-        humidityPlace: "香港天文台",
-        icon: 51,
-        uvIndex: null,
-        uvDesc: "",
-        rainfall: null,
-        tips: [],
-        warningMessages: [],
-        forecast: "",
-        warningSummary: ""
+    // Use successful deterministic HKO responses for the initial refresh. An
+    // install event may still be running when the test opens its options page;
+    // a rejected request could race a synthetic cache and mark it stale.
+    // Preserve the native action binding's own local icon fetches.
+    await worker.evaluate(
+      ({ cold, cyclone }) => {
+        const realFetch = globalThis.fetch.bind(globalThis);
+        const smoke = globalThis as typeof globalThis & {
+          smokeFetches?: number;
+          smokeFetchLastAt?: number;
+        };
+        const payloads: Record<string, unknown> = {
+          rhrread: {
+            temperature: {
+              data: [
+                { place: "香港天文台", value: 15 },
+                { place: "沙田", value: 13 }
+              ]
+            },
+            humidity: { data: [{ place: "香港天文台", value: 75 }] },
+            icon: [51]
+          },
+          fnd: { weatherForecast: [] },
+          warnsum: {
+            WCOLD: { code: cold.code, name: cold.name },
+            WTCSGNL: { code: cyclone.code, name: cyclone.name }
+          },
+          warningInfo: { details: [] }
+        };
+        globalThis.fetch = (input, init) => {
+          const url = new URL(
+            typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+            globalThis.location.href
+          );
+          if (!url.hostname.endsWith(".weather.gov.hk") && url.hostname !== "www.hko.gov.hk") {
+            return realFetch(input, init);
+          }
+          smoke.smokeFetches = (smoke.smokeFetches ?? 0) + 1;
+          smoke.smokeFetchLastAt = Date.now();
+          const dataType = url.searchParams.get("dataType");
+          if (dataType && Object.hasOwn(payloads, dataType)) {
+            return Promise.resolve(Response.json(payloads[dataType]));
+          }
+          if (url.pathname.endsWith("tc_list.xml")) {
+            return Promise.resolve(new Response("<TropicalCycloneList/>"));
+          }
+          if (url.pathname.includes("latest_15min_uvindex")) {
+            return Promise.resolve(new Response(""));
+          }
+          return Promise.reject(new Error("Unexpected HKO request in toolbar smoke"));
+        };
       },
-      forecast: [],
-      tropicalCyclones: [],
-      warnings: [cold, cyclone],
-      warningInfo: []
-    };
-    await worker.evaluate(async (weather) => {
-      await chrome.storage.sync.set({
+      { cold, cyclone }
+    );
+    await worker.evaluate(() =>
+      chrome.storage.sync.set({
         settings: {
           language: "tc",
           location: "sha-tin",
@@ -138,9 +139,60 @@ test("unpacked Chromium extension rotates cached metrics, cancels warnings and s
           notifyIssued: false,
           notifyCancelled: false
         }
+      })
+    );
+    // Wait for the onInstalled refresh alarms, then explicitly obtain a complete
+    // fresh weather cache through the actual worker. If this message initially
+    // joins a pre-fixture refresh, repeat only until a successful result exists.
+    await expect
+      .poll(async () => Boolean(await worker.evaluate(() => chrome.alarms.get("weather-warnings"))))
+      .toBe(true);
+    await expect
+      .poll(
+        async () => {
+          await page.evaluate(() =>
+            chrome.runtime.sendMessage({ type: "refreshWeather", force: true })
+          );
+          const weather = await worker.evaluate(async () => {
+            const stored = await chrome.storage.local.get<{ weatherCache?: WeatherData }>(
+              "weatherCache"
+            );
+            return stored.weatherCache;
+          });
+          return {
+            stale: weather?.stale,
+            warningNames: weather?.warnings.map((warning) => warning.name),
+            temperature: weather?.current.temperatures?.find((reading) => reading.place === "沙田")
+              ?.value,
+            humidity: weather?.current.humidity
+          };
+        },
+        { timeout: 15_000 }
+      )
+      .toMatchObject({
+        stale: false,
+        temperature: 13,
+        humidity: 75,
+        warningNames: [cyclone.name, cold.name]
       });
-      await chrome.storage.local.set({ weatherCache: weather, toolbarBadgeRotation: null });
-    }, weather);
+    // The install refresh and any joined refresh must have finished before the
+    // 30-second no-network measurement begins. Both produce identical data.
+    await expect
+      .poll(
+        () =>
+          worker.evaluate(() => {
+            const smoke = globalThis as typeof globalThis & { smokeFetchLastAt?: number };
+            return Date.now() - (smoke.smokeFetchLastAt ?? Date.now());
+          }),
+        { timeout: 10_000, intervals: [100, 250, 500] }
+      )
+      .toBeGreaterThanOrEqual(500);
+    const weather = await worker.evaluate(async () => {
+      const stored = await chrome.storage.local.get<{ weatherCache?: WeatherData }>("weatherCache");
+      return stored.weatherCache;
+    });
+    if (!weather || weather.stale) throw new Error("Fresh weather fixture missing");
+    await worker.evaluate(() => chrome.storage.local.set({ toolbarBadgeRotation: null }));
     await page.evaluate(() => chrome.runtime.sendMessage({ type: "updateBadge" }));
     await expect
       .poll(() => readAction(worker))
@@ -179,7 +231,10 @@ test("unpacked Chromium extension rotates cached metrics, cancels warnings and s
     await worker.evaluate(
       (weather) =>
         chrome.storage.local.set({
-          weatherCache: { ...weather, warnings: weather.warnings.slice(0, 1) }
+          weatherCache: {
+            ...weather,
+            warnings: weather.warnings.filter((warning) => warning.code === "WCOLD")
+          }
         }),
       weather
     );

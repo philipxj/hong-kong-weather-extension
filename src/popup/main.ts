@@ -938,8 +938,6 @@ async function load({ force = false }: { force?: boolean } = {}): Promise<void> 
     }
 
     state.data = await refreshThroughBackground(force);
-    render();
-    if (hasChosenDistrict()) void loadRainNowcast(force);
   } catch (error) {
     const cached = await getCachedWeather();
     if (cached && cachedMatchesSettings(cached)) {
@@ -950,14 +948,16 @@ async function load({ force = false }: { force?: boolean } = {}): Promise<void> 
           message: errorMessage(error, copy().unableToLoad)
         }
       };
-      render();
     } else {
       renderFatalError(error);
+      return;
     }
   } finally {
     setUpdating(false);
     if (state.data) void loadHourlyForecast(force);
   }
+  render();
+  if (hasChosenDistrict()) void loadRainNowcast(force);
 }
 
 /** Load separately so a slow or undocumented OCF source cannot block the Overview. */
