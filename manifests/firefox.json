@@ -7,7 +7,8 @@
   "host_permissions": [
     "https://data.weather.gov.hk/*",
     "https://www.weather.gov.hk/*",
-    "https://www.hko.gov.hk/*"
+    "https://www.hko.gov.hk/*",
+    "https://maps.weather.gov.hk/ocf/dat/*"
   ],
   "icons": {
     "16": "assets/generated/weather-mark-16.png",

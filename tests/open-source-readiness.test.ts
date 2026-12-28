@@ -31,7 +31,8 @@ describe("open source readiness", () => {
         expect.arrayContaining([
           "https://data.weather.gov.hk/*",
           "https://www.weather.gov.hk/*",
-          "https://www.hko.gov.hk/*"
+          "https://www.hko.gov.hk/*",
+          "https://maps.weather.gov.hk/ocf/dat/*"
         ])
       );
     }

@@ -6,6 +6,16 @@ import {
   locationCoordinates,
   selectLocationTemperature
 } from "./hk-locations";
+import { createInFlightTaskRunner } from "./in-flight-task";
+import {
+  getHourlyForecastWindow,
+  HOUR_MS,
+  hourlyForecastIsFresh,
+  hourlyForecastIssueIsCurrent,
+  hourlyStationForLocation,
+  type HourlyForecast,
+  type HourlyForecastHour
+} from "./hourly-forecast";
 import { hkoPageUrl } from "./hko-links";
 import { fetchHko } from "./hko-request";
 import {
@@ -294,6 +304,139 @@ function normalizeBadgeWarningCategories(
     }
   }
   return ALL_BADGE_WARNING_CATEGORIES.filter((category) => selected.has(category));
+}
+
+const OCF_HKT_OFFSET_MS = 8 * HOUR_MS;
+
+// OCF (an internal website feed) returns JSON despite its .xml suffix.
+// LastModified and ForecastHour are Hong Kong calendar times.
+function parseOcfHkt(value: unknown, digits: 10 | 14): number | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const text = String(value);
+  if (!new RegExp(`^\\d{${digits}}$`).test(text)) return null;
+  const year = Number(text.slice(0, 4));
+  const month = Number(text.slice(4, 6));
+  const day = Number(text.slice(6, 8));
+  const hour = Number(text.slice(8, 10));
+  const minute = digits === 14 ? Number(text.slice(10, 12)) : 0;
+  const second = digits === 14 ? Number(text.slice(12, 14)) : 0;
+  const local = Date.UTC(year, month - 1, day, hour, minute, second);
+  const d = new Date(local);
+  if (
+    d.getUTCFullYear() !== year ||
+    d.getUTCMonth() + 1 !== month ||
+    d.getUTCDate() !== day ||
+    d.getUTCHours() !== hour ||
+    d.getUTCMinutes() !== minute ||
+    d.getUTCSeconds() !== second
+  )
+    return null;
+  return local - OCF_HKT_OFFSET_MS;
+}
+
+function ocfObject(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function ocfNumberInRange(value: unknown, min: number, max: number): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max
+    ? value
+    : null;
+}
+
+const OCF_WEATHER_ICON_CODES = new Set([
+  50, 51, 52, 53, 54, 60, 62, 63, 70, 71, 72, 73, 74, 75, 76, 77, 701, 711, 721, 741, 751, 702, 712,
+  722, 742, 752
+]);
+
+export function parseHourlyForecast(
+  raw: unknown,
+  stationCode: string,
+  now = Date.now()
+): HourlyForecast | null {
+  const source = ocfObject(raw);
+  if (
+    !source ||
+    source.StationCode !== stationCode ||
+    !Array.isArray(source.HourlyWeatherForecast)
+  ) {
+    return null;
+  }
+  const issuedAt = parseOcfHkt(source.LastModified, 14);
+  if (issuedAt === null || !hourlyForecastIssueIsCurrent(issuedAt, now)) return null;
+  const rows = new Map<number, HourlyForecastHour>();
+  const icons = new Map<number, number>();
+  for (const value of source.HourlyWeatherForecast) {
+    const row = ocfObject(value);
+    if (!row) continue;
+    const time = parseOcfHkt(row.ForecastHour, 10);
+    if (time === null || rows.has(time)) continue;
+    const temperature = ocfNumberInRange(row.ForecastTemperature, -50, 60);
+    const humidity = ocfNumberInRange(row.ForecastRelativeHumidity, 0, 100);
+    const icon = row.ForecastWeather;
+    // Observed OCF codes appear only at 02, 05, 08, ... 23 HKT, closing
+    // each 00–02, 03–05, ... period. Do not carry a code into the next period.
+    if (
+      typeof icon === "number" &&
+      OCF_WEATHER_ICON_CODES.has(icon) &&
+      new Date(time + OCF_HKT_OFFSET_MS).getUTCHours() % 3 === 2
+    ) {
+      icons.set(time, icon);
+    }
+    rows.set(time, { time, temperature, humidity, icon: null });
+  }
+  const hours = [...rows.values()]
+    .sort((a, b) => a.time - b.time)
+    .map((row) => {
+      const localHour = new Date(row.time + OCF_HKT_OFFSET_MS).getUTCHours();
+      return { ...row, icon: icons.get(row.time + (2 - (localHour % 3)) * HOUR_MS) ?? null };
+    });
+  const forecast = { stationCode, issuedAt, fetchedAt: now, hours };
+  return getHourlyForecastWindow(forecast, now).some(
+    (row) => row.temperature !== null || row.humidity !== null || row.icon !== null
+  )
+    ? forecast
+    : null;
+}
+
+const runHourlyForecastTask = createInFlightTaskRunner<HourlyForecast | null>();
+
+/** Independent optional slice; the existing weather cache and alarms are unchanged. */
+export async function refreshHourlyForecast(
+  settings: Pick<Settings, "location">,
+  { force = false } = {}
+): Promise<HourlyForecast | null> {
+  const station = hourlyStationForLocation(settings.location);
+  if (!station) return null;
+  return runHourlyForecastTask(station.code, async () => {
+    const key = `hourlyForecast:${station.code}`;
+    try {
+      const stored = await browserApi.storage.local.get<HourlyForecast>(key);
+      const cached = stored[key];
+      if (!force && hourlyForecastIsFresh(cached, station.code)) return cached ?? null;
+      const raw = await fetchHko<unknown>(
+        `https://maps.weather.gov.hk/ocf/dat/${station.code}.xml`,
+        {
+          timeoutMs: 8_000,
+          retryDelaysMs: [250],
+          readResponse: (response) => response.json() as Promise<unknown>
+        }
+      );
+      const forecast = parseHourlyForecast(raw, station.code);
+      if (!forecast) return null;
+      // An out-of-order or rolled-back response must not replace a newer issue.
+      if (cached && cached.issuedAt > forecast.issuedAt) {
+        return hourlyForecastIsFresh(cached, station.code) ? cached : null;
+      }
+      await browserApi.storage.local.set({ [key]: forecast });
+      return forecast;
+    } catch {
+      // This optional source must never hide the seven-day forecast.
+      return null;
+    }
+  });
 }
 
 export async function getCachedWeather(): Promise<WeatherData | null> {

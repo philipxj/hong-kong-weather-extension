@@ -20,6 +20,19 @@ describe("HKO request policy", () => {
     );
   });
 
+  test("allows only the OCF station data path on the additional official host", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(response(200));
+    await expect(
+      fetchHko("https://maps.weather.gov.hk/ocf/dat/HKO.xml", { fetchImpl })
+    ).resolves.toMatchObject({ ok: true });
+    await expect(fetchHko("https://maps.weather.gov.hk/other", { fetchImpl })).rejects.toThrow(
+      "Untrusted HKO URL"
+    );
+    await expect(
+      fetchHko("https://maps.weather.gov.hk/ocf/dat/HKO.xml?other=1", { fetchImpl })
+    ).rejects.toThrow("Untrusted HKO URL");
+  });
+
   test("passes request headers such as byte ranges", async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(response(206));
 
