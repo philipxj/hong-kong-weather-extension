@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createServer, type ViteDevServer } from "vite";
-import { HOUR_MS, parseHourlyForecast } from "../src/shared/hourly-forecast";
+import { HOUR_MS } from "../src/shared/hourly-forecast";
+import { parseHourlyForecast } from "../src/shared/weather-service";
 import type { Language, WeatherData, WeatherWarning } from "../src/shared/types";
 
 test.use({ video: "on" });

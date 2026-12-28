@@ -1,11 +1,11 @@
 import { describe, expect, test } from "vitest";
 import {
-  parseHourlyForecast,
   getHourlyForecastWindow,
   hourlyForecastIsFresh,
   hourlyStationForLocation,
   HOUR_MS
 } from "../src/shared/hourly-forecast";
+import { parseHourlyForecast } from "../src/shared/weather-service";
 
 const NOW = Date.parse("2027-01-01T15:15:00Z"); // 23:15 HKT
 const payload = {

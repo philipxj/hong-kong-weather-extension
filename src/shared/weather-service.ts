@@ -8,10 +8,13 @@ import {
 } from "./hk-locations";
 import { createInFlightTaskRunner } from "./in-flight-task";
 import {
+  getHourlyForecastWindow,
+  HOUR_MS,
   hourlyForecastIsFresh,
+  hourlyForecastIssueIsCurrent,
   hourlyStationForLocation,
-  parseHourlyForecast,
-  type HourlyForecast
+  type HourlyForecast,
+  type HourlyForecastHour
 } from "./hourly-forecast";
 import { hkoPageUrl } from "./hko-links";
 import { fetchHko } from "./hko-request";
@@ -26,7 +29,7 @@ import {
   type HkoWarnsum,
   type HkoWarningInfo
 } from "./hko-schemas";
-import { weatherIconAssetPath } from "./local-weather-assets";
+import { toolbarWarningIconAssetPath, weatherIconAssetPath } from "./local-weather-assets";
 import { fetchRainNowcastNear } from "./rain-nowcast-range";
 import {
   continuesAlertedSpell,
@@ -111,7 +114,9 @@ export const DEFAULT_BADGE_WARNING_CATEGORIES: BadgeWarningCategory[] = [
   "rain-red",
   "rain-black",
   "typhoon",
-  "thunderstorm"
+  "thunderstorm",
+  "heat",
+  "cold"
 ];
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -215,6 +220,7 @@ function normalizeSettings(settings: Partial<Settings> | undefined): Settings {
     badgeMode:
       settings?.badgeMode === "auto" ||
       settings?.badgeMode === "temperature" ||
+      settings?.badgeMode === "humidity" ||
       settings?.badgeMode === "warning" ||
       settings?.badgeMode === "off"
         ? settings.badgeMode
@@ -298,6 +304,101 @@ function normalizeBadgeWarningCategories(
     }
   }
   return ALL_BADGE_WARNING_CATEGORIES.filter((category) => selected.has(category));
+}
+
+const OCF_HKT_OFFSET_MS = 8 * HOUR_MS;
+
+// OCF (an internal website feed) returns JSON despite its .xml suffix.
+// LastModified and ForecastHour are Hong Kong calendar times.
+function parseOcfHkt(value: unknown, digits: 10 | 14): number | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const text = String(value);
+  if (!new RegExp(`^\\d{${digits}}$`).test(text)) return null;
+  const year = Number(text.slice(0, 4));
+  const month = Number(text.slice(4, 6));
+  const day = Number(text.slice(6, 8));
+  const hour = Number(text.slice(8, 10));
+  const minute = digits === 14 ? Number(text.slice(10, 12)) : 0;
+  const second = digits === 14 ? Number(text.slice(12, 14)) : 0;
+  const local = Date.UTC(year, month - 1, day, hour, minute, second);
+  const d = new Date(local);
+  if (
+    d.getUTCFullYear() !== year ||
+    d.getUTCMonth() + 1 !== month ||
+    d.getUTCDate() !== day ||
+    d.getUTCHours() !== hour ||
+    d.getUTCMinutes() !== minute ||
+    d.getUTCSeconds() !== second
+  )
+    return null;
+  return local - OCF_HKT_OFFSET_MS;
+}
+
+function ocfObject(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function ocfNumberInRange(value: unknown, min: number, max: number): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max
+    ? value
+    : null;
+}
+
+const OCF_WEATHER_ICON_CODES = new Set([
+  50, 51, 52, 53, 54, 60, 62, 63, 70, 71, 72, 73, 74, 75, 76, 77, 701, 711, 721, 741, 751, 702, 712,
+  722, 742, 752
+]);
+
+export function parseHourlyForecast(
+  raw: unknown,
+  stationCode: string,
+  now = Date.now()
+): HourlyForecast | null {
+  const source = ocfObject(raw);
+  if (
+    !source ||
+    source.StationCode !== stationCode ||
+    !Array.isArray(source.HourlyWeatherForecast)
+  ) {
+    return null;
+  }
+  const issuedAt = parseOcfHkt(source.LastModified, 14);
+  if (issuedAt === null || !hourlyForecastIssueIsCurrent(issuedAt, now)) return null;
+  const rows = new Map<number, HourlyForecastHour>();
+  const icons = new Map<number, number>();
+  for (const value of source.HourlyWeatherForecast) {
+    const row = ocfObject(value);
+    if (!row) continue;
+    const time = parseOcfHkt(row.ForecastHour, 10);
+    if (time === null || rows.has(time)) continue;
+    const temperature = ocfNumberInRange(row.ForecastTemperature, -50, 60);
+    const humidity = ocfNumberInRange(row.ForecastRelativeHumidity, 0, 100);
+    const icon = row.ForecastWeather;
+    // Observed OCF codes appear only at 02, 05, 08, ... 23 HKT, closing
+    // each 00–02, 03–05, ... period. Do not carry a code into the next period.
+    if (
+      typeof icon === "number" &&
+      OCF_WEATHER_ICON_CODES.has(icon) &&
+      new Date(time + OCF_HKT_OFFSET_MS).getUTCHours() % 3 === 2
+    ) {
+      icons.set(time, icon);
+    }
+    rows.set(time, { time, temperature, humidity, icon: null });
+  }
+  const hours = [...rows.values()]
+    .sort((a, b) => a.time - b.time)
+    .map((row) => {
+      const localHour = new Date(row.time + OCF_HKT_OFFSET_MS).getUTCHours();
+      return { ...row, icon: icons.get(row.time + (2 - (localHour % 3)) * HOUR_MS) ?? null };
+    });
+  const forecast = { stationCode, issuedAt, fetchedAt: now, hours };
+  return getHourlyForecastWindow(forecast, now).some(
+    (row) => row.temperature !== null || row.humidity !== null || row.icon !== null
+  )
+    ? forecast
+    : null;
 }
 
 const runHourlyForecastTask = createInFlightTaskRunner<HourlyForecast | null>();
@@ -669,64 +770,210 @@ function fetchRainNowcastRange(start: number, end: number): Promise<string | nul
   });
 }
 
-export async function updateBadge(
+/** A one-shot alarm is recreated after each actual wake, not a persistent JS timer.
+ * Browsers may delay alarms (sleep, worker suspension or minimum interval).
+ */
+export const TOOLBAR_BADGE_ALARM = "toolbar-badge";
+const BADGE_ROTATION_MS = 30_000;
+const BADGE_ROTATION_KEY = "toolbarBadgeRotation";
+const TEMPERATURE_BADGE_COLOR = "#2f5f98";
+const HUMIDITY_BADGE_COLOR = "#00796b";
+const GENERIC_WARNING_ICON = "assets/generated/toolbar-warning.png";
+const DEFAULT_ACTION_ICON = {
+  16: "assets/generated/weather-mark-16.png",
+  32: "assets/generated/weather-mark-32.png",
+  48: "assets/generated/weather-mark-48.png",
+  128: "assets/generated/weather-mark-128.png"
+};
+
+type BadgePhase = "temperature" | "humidity";
+interface BadgeRotation {
+  phase: BadgePhase;
+  nextAt: number;
+}
+
+// All production calls run in the background context. Read the latest cache/settings
+// inside the queue so an older in-flight refresh cannot overwrite newer badge state.
+let badgeUpdateQueue: Promise<void> = Promise.resolve();
+export function updateBadge(
   data: WeatherData | null = null,
   settings: Settings | null = null
 ): Promise<void> {
+  const operation = badgeUpdateQueue.then(() => reconcileToolbarBadge(data, settings));
+  badgeUpdateQueue = operation.catch(() => undefined);
+  return operation;
+}
+
+async function reconcileToolbarBadge(
+  data: WeatherData | null,
+  settings: Settings | null
+): Promise<void> {
   const activeSettings = settings ?? (await getSettings());
-  const weather = data ?? (await getCachedWeather());
-
-  if (!weather) {
-    await browserApi.action.setBadgeText({ text: "" });
-    return;
-  }
-
-  await updateActionIcon(weather.current.icon);
-
-  if (activeSettings.badgeMode === "off") {
-    await browserApi.action.setBadgeText({ text: "" });
-    return;
-  }
-
+  const cached = data ?? (await getCachedWeather());
+  // A different-language cache could contain different station names and warning text.
+  const weather = cached?.language === activeSettings.language ? cached : null;
+  const now = Date.now();
+  const language = activeSettings.language;
+  const warningsFetchedAt = Date.parse(
+    weather?.sliceStates?.warnings.fetchedAt ?? weather?.fetchedAt ?? ""
+  );
+  // Cache age matters after sleep/restart, even if the previous fetch succeeded.
+  const warningsFreshUntil = warningsFetchedAt + activeSettings.warningCheckMinutes * 2 * 60_000;
+  const staleWarnings = Boolean(
+    weather &&
+    ((weather.sliceStates?.warnings.stale ?? weather.stale) ||
+      !Number.isFinite(warningsFetchedAt) ||
+      warningsFetchedAt > now ||
+      warningsFreshUntil <= now)
+  );
+  const activeWarnings = staleWarnings
+    ? []
+    : (weather?.warnings ?? []).filter((warning) => warningIsUnexpired(warning, now));
   const highestWarning = getHighestPriorityWarning(
-    getActionBadgeWarnings(weather.warnings, activeSettings.badgeWarningCategories)
+    getActionBadgeWarnings(activeWarnings, activeSettings.badgeWarningCategories)
   );
-  const warningBadge = highestWarning
-    ? formatWarningBadgeForLanguage(highestWarning, weather.language)
-    : "";
-  const warningColorBadge = highestWarning?.badge ?? "";
-  const temperature = selectLocationTemperature(
-    weather.current,
-    activeSettings.location,
-    weather.language
-  );
+  const temperature = weather
+    ? selectLocationTemperature(weather.current, activeSettings.location, language)
+    : { value: null, locationName: null };
+  const humidity = weather ? selectBadgeHumidity(weather.current, activeSettings) : null;
   const temperatureBadge = formatTemperatureBadge(temperature.value);
+  const humidityBadge = formatHumidityBadge(humidity?.value ?? null);
+  const mode = activeSettings.badgeMode;
+  const rotating = mode === "auto" && Boolean(temperatureBadge && humidityBadge);
+  const rotation = await reconcileBadgeRotation(rotating, now);
+  const expiryTimes = activeWarnings
+    .map((warning) => Date.parse(warning.expireTime))
+    .filter((expiry) => Number.isFinite(expiry) && expiry > now);
+  const warningCacheWake = activeWarnings.length ? warningsFreshUntil : Infinity;
+  const nextWake = Math.min(rotation?.nextAt ?? Infinity, warningCacheWake, ...expiryTimes);
+  await reconcileBadgeAlarm(Number.isFinite(nextWake) ? nextWake : null, now);
 
-  const text = formatActionBadgeText(activeSettings.badgeMode, warningBadge, temperatureBadge);
+  const warningBadge = highestWarning
+    ? formatWarningBadgeForLanguage(highestWarning, language)
+    : "";
+  const text = formatActionBadgeText(
+    mode,
+    warningBadge,
+    temperatureBadge,
+    humidityBadge,
+    rotation?.phase
+  );
+  const isHumidity =
+    mode === "humidity" ||
+    (mode === "auto" && (rotation?.phase === "humidity" || !temperatureBadge));
+  const warningColor = mode === "warning" ? (highestWarning?.badge ?? "") : "";
 
-  await browserApi.action.setBadgeText({ text: text.slice(0, 4) });
+  await updateActionIcon(weather?.current.icon ?? null, highestWarning);
   await browserApi.action.setBadgeBackgroundColor({
-    color: badgeBackgroundColor(warningColorBadge)
+    color:
+      mode === "warning"
+        ? badgeBackgroundColor(warningColor)
+        : isHumidity
+          ? HUMIDITY_BADGE_COLOR
+          : TEMPERATURE_BADGE_COLOR
   });
   await browserApi.action.setBadgeTextColor({
-    color: badgeTextColor(warningColorBadge)
+    color: mode === "warning" ? badgeTextColor(warningColor) : "#ffffff"
   });
+  await browserApi.action.setBadgeText({ text });
   await browserApi.action.setTitle({
     title: formatActionTitle(
-      weather.language,
+      language,
       temperature.locationName,
       temperatureBadge,
-      warningBadge,
-      highestWarning?.name ?? ""
+      humidityBadge,
+      humidity?.place ?? null,
+      activeWarnings,
+      staleWarnings,
+      Boolean(weather && (weather.sliceStates?.current.stale ?? weather.stale))
     )
   });
 }
 
-async function updateActionIcon(icon: CurrentWeather["icon"]): Promise<void> {
-  const path = weatherIconAssetPath(icon);
-  if (!path) return;
+function warningIsUnexpired(warning: WeatherWarning, now: number): boolean {
+  if (!warning.expireTime) return true;
+  const expiry = Date.parse(warning.expireTime);
+  return Number.isFinite(expiry) && expiry > now;
+}
 
-  await browserApi.action.setIcon({ path });
+function selectBadgeHumidity(
+  current: CurrentWeather,
+  settings: Settings
+): { value: number | null; place: string | null } {
+  const station = findLocation(settings.location)?.temperatureStation[settings.language];
+  const local = station
+    ? current.humidities?.find(
+        (reading) => reading.place === station && validHumidity(reading.value)
+      )
+    : undefined;
+  return local ?? { value: current.humidity, place: current.humidityPlace ?? null };
+}
+
+function validHumidity(value: number | null): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100;
+}
+
+async function reconcileBadgeRotation(
+  rotating: boolean,
+  now: number
+): Promise<BadgeRotation | null> {
+  const stored = await browserApi.storage.local.get<BadgeRotation | null>(BADGE_ROTATION_KEY);
+  const previous = stored?.[BADGE_ROTATION_KEY];
+  if (!rotating) {
+    if (previous) await browserApi.storage.local.set({ [BADGE_ROTATION_KEY]: null });
+    return null;
+  }
+  const valid =
+    previous &&
+    (previous.phase === "temperature" || previous.phase === "humidity") &&
+    Number.isFinite(previous.nextAt) &&
+    previous.nextAt <= now + BADGE_ROTATION_MS;
+  if (valid && previous.nextAt > now) return previous;
+  const rotation: BadgeRotation = {
+    // One delayed wake advances one phase, then starts a fresh interval.
+    phase: valid && previous.phase === "temperature" ? "humidity" : "temperature",
+    nextAt: now + BADGE_ROTATION_MS
+  };
+  await browserApi.storage.local.set({ [BADGE_ROTATION_KEY]: rotation });
+  return rotation;
+}
+
+async function reconcileBadgeAlarm(nextAt: number | null, now: number): Promise<void> {
+  const alarm = await browserApi.alarms.get(TOOLBAR_BADGE_ALARM);
+  if (nextAt === null) {
+    if (alarm) await browserApi.alarms.clear(TOOLBAR_BADGE_ALARM);
+    return;
+  }
+  // Chrome 120+ supports 30s, while other browsers may clamp a shorter delay.
+  // Match an already-scheduled (possibly clamped) alarm without resetting it.
+  const when = Math.max(now + BADGE_ROTATION_MS, nextAt);
+  if (alarm && alarm.scheduledTime >= nextAt && alarm.scheduledTime <= when + BADGE_ROTATION_MS)
+    return;
+  await browserApi.alarms.create(TOOLBAR_BADGE_ALARM, { when });
+}
+
+async function updateActionIcon(
+  icon: CurrentWeather["icon"],
+  warning: WeatherWarning | null
+): Promise<void> {
+  const weatherPath = weatherIconAssetPath(icon);
+  const paths = warning
+    ? [toolbarWarningIconAssetPath(warning), GENERIC_WARNING_ICON, weatherPath]
+    : [weatherPath];
+  for (const path of paths) {
+    if (!path) continue;
+    try {
+      await browserApi.action.setIcon({ path });
+      return;
+    } catch {
+      // A missing or unsupported bundled icon must not block badge/title updates.
+    }
+  }
+  try {
+    await browserApi.action.setIcon({ path: DEFAULT_ACTION_ICON });
+  } catch {
+    // The manifest supplies the default action icon even if the action API fails.
+  }
 }
 
 export async function sendTestNotification(language: Language): Promise<NotificationTestResult> {
@@ -763,11 +1010,17 @@ export function getActionBadgeWarnings(
 export function formatActionBadgeText(
   badgeMode: Settings["badgeMode"],
   warningBadge: string,
-  temperatureBadge: string
+  temperatureBadge: string,
+  humidityBadge = "",
+  phase: BadgePhase = "temperature"
 ): string {
-  if (badgeMode === "warning") return warningBadge;
+  if (badgeMode === "off") return "";
+  if (badgeMode === "warning") return warningBadge.slice(0, 4);
   if (badgeMode === "temperature") return temperatureBadge;
-  return formatAutoBadgeText(warningBadge, temperatureBadge);
+  if (badgeMode === "humidity") return humidityBadge;
+  return phase === "humidity"
+    ? humidityBadge || temperatureBadge
+    : temperatureBadge || humidityBadge;
 }
 
 export function badgeBackgroundColor(warningBadge: string): string {
@@ -874,11 +1127,14 @@ function normalizeCurrentWeather(
 ): CurrentWeather {
   const rhrreadUv = current.uvindex?.data?.[0];
   const uvIndex = latestUv?.value ?? rhrreadUv?.value ?? null;
+  const humidityReading = current.humidity?.data?.find((item) => typeof item.value === "number");
 
   return {
     temperature: firstNumber(current.temperature?.data, "value"),
     temperatures: stationReadings(current.temperature?.data),
     humidity: firstNumber(current.humidity?.data, "value"),
+    humidityPlace: typeof humidityReading?.place === "string" ? humidityReading.place : undefined,
+    humidities: stationReadings(current.humidity?.data),
     uvIndex,
     uvDesc: latestUv
       ? uvIndexDescription(latestUv.value, settings.language)
@@ -1855,30 +2111,65 @@ function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
-function formatAutoBadgeText(warningBadge: string, temperatureBadge: string): string {
-  return warningBadge || temperatureBadge;
+function formatTemperatureBadge(value: number | null): string {
+  return typeof value === "number" && Number.isFinite(value) ? `${Math.round(value)}°` : "";
 }
 
-function formatTemperatureBadge(value: number | null): string {
-  return value != null ? `${Math.round(value)}°` : "";
+function formatHumidityBadge(value: number | null): string {
+  return validHumidity(value) ? `${Math.round(value)}%` : "";
 }
 
 function formatActionTitle(
   language: Language,
   locationName: string | null,
   temperatureBadge: string,
-  warningBadge: string,
-  warningName: string
+  humidityBadge: string,
+  humidityPlace: string | null,
+  warnings: WeatherWarning[],
+  staleWarnings: boolean,
+  staleReadings: boolean
 ): string {
-  const temperatureLabel = locationName
-    ? `${locationName} ${{ tc: "氣溫", sc: "气温", en: "temperature" }[language]}`
-    : text("Temperature", "現時氣溫", language);
-  const warningLabel = text("Warning", "警告", language);
-  const parts = [
-    "香港天氣預報",
+  const copy = {
+    tc: {
+      app: "香港天氣預報",
+      temperature: "氣溫",
+      humidity: "相對濕度",
+      territory: "全港",
+      warnings: "警告",
+      staleWarnings: "警告資料可能已過時",
+      staleReadings: "上次快取讀數"
+    },
+    sc: {
+      app: "香港天气预报",
+      temperature: "气温",
+      humidity: "相对湿度",
+      territory: "全港",
+      warnings: "警告",
+      staleWarnings: "警告资料可能已过时",
+      staleReadings: "上次缓存读数"
+    },
+    en: {
+      app: "Hong Kong Weather",
+      temperature: "temperature",
+      humidity: "Relative humidity",
+      territory: "territory-wide",
+      warnings: "Warnings",
+      staleWarnings: "Warning data may be outdated",
+      staleReadings: "Cached readings"
+    }
+  }[language];
+  const temperatureLabel = locationName ? `${locationName} ${copy.temperature}` : copy.temperature;
+  const humidityLabel = `${copy.humidity} (${humidityPlace || copy.territory})`;
+  return [
+    copy.app,
     temperatureBadge ? `${temperatureLabel} ${temperatureBadge}` : "",
-    warningBadge && warningName ? `${warningLabel} ${warningName}` : ""
-  ].filter(Boolean);
-
-  return parts.join(" · ");
+    humidityBadge ? `${humidityLabel} ${humidityBadge}` : "",
+    staleReadings ? copy.staleReadings : "",
+    warnings.length
+      ? `${copy.warnings}: ${warnings.map((warning) => warning.name).join(", ")}`
+      : "",
+    staleWarnings ? copy.staleWarnings : ""
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
