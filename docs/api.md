@@ -245,7 +245,10 @@ The HKO [IP notice](https://www.hko.gov.hk/en/readme/readme.htm) and
 [non-commercial conditions](https://www.hko.gov.hk/en/appweb/applink.htm)
 apply to website materials including its subdomains, with attribution,
 accurate reproduction and disclaimer obligations. The popup identifies the
-station, HKO Automatic Regional Weather Forecast source, and HKSAR Government\nownership. The source credit links directly to HKO's product notes, which\nexplain the automatic model forecasts and how they differ from manually\nissued forecasts.
+station, HKO Automatic Regional Weather Forecast source, and HKSAR Government
+ownership. The source credit links directly to HKO's product notes, which
+explain the automatic model forecasts and how they differ from manually
+issued forecasts.
 For non-commercial use only; do not treat the OCF website feed as
 DATA.GOV.HK open data or as permission to commercialize it. Before any store
 publication verify the provider's current conditions and complete the notice
