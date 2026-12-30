@@ -44,7 +44,7 @@ Current extension usage:
 | `dataType`    | Purpose in this extension                                                                                    | Normalized in                   |
 | ------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------- |
 | `rhrread`     | Current weather readings, HKO weather icon code, fallback UV index, rainfall, tips, and local forecast text. | `src/shared/weather-service.ts` |
-| `fnd`         | 9-day weather forecast row.                                                                                  | `src/shared/weather-service.ts` |
+| `fnd`         | 9-day weather forecast row, official general situation and HKO issue time.                                   | `src/shared/weather-service.ts` |
 | `warnsum`     | Active warning summary, badge text, warning priority, and notification diffing.                              | `src/shared/weather-service.ts` |
 | `warningInfo` | Detailed warning content, issue/update/expire times, and subtype fallback.                                   | `src/shared/weather-service.ts` |
 

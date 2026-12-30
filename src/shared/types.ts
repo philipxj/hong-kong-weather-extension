@@ -141,6 +141,12 @@ export interface TropicalCyclone {
   trackUrl: string;
 }
 
+/** Official general situation supplied by HKO's nine-day forecast (fnd), not current observations. */
+export interface ForecastOverview {
+  generalSituation: string;
+  updateTime: string;
+}
+
 export interface WeatherData {
   language: Language;
   fetchedAt: string;
@@ -148,6 +154,7 @@ export interface WeatherData {
   error: WeatherError | null;
   current: CurrentWeather;
   forecast: ForecastDay[];
+  forecastOverview?: ForecastOverview | null;
   tropicalCyclones: TropicalCyclone[];
   warnings: WeatherWarning[];
   warningInfo: WarningInfo[];

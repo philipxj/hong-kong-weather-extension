@@ -36,6 +36,8 @@ export interface HkoForecastDay {
 }
 
 export interface HkoForecast {
+  generalSituation?: string;
+  updateTime?: string;
   weatherForecast?: HkoForecastDay[];
   [key: string]: unknown;
 }
@@ -92,6 +94,8 @@ export const hkoForecastSchema: ParseSchema<HkoForecast> = {
     const forecast = objectRecord(value, "HKO forecast");
     return {
       ...forecast,
+      generalSituation: optionalString(forecast.generalSituation),
+      updateTime: optionalString(forecast.updateTime),
       weatherForecast: optionalObjectArray(forecast.weatherForecast, "weatherForecast").map(
         (item) => ({
           ...item,
