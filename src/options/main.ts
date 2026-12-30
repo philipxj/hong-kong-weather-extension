@@ -22,6 +22,7 @@ const testNotificationButton = query<HTMLButtonElement>("#test-notification");
 const appVersion = query<HTMLElement>("#app-version");
 
 const locationSelect = query<HTMLSelectElement>("#location", form);
+let locationDirty = false;
 
 const settings = await getSettings();
 applyOptionsLanguage(settings.language);
@@ -44,9 +45,16 @@ form.addEventListener("submit", (event) => {
 });
 form.addEventListener("change", (event) => {
   const target = event.target;
+  if (target === locationSelect) locationDirty = true;
   if (target instanceof HTMLInputElement && target.name === "language") {
     applyOptionsLanguage(target.value as Language);
   }
+});
+browserApi.storage.onChanged(async (changes, areaName) => {
+  if (areaName !== "sync" || !changes.settings) return;
+  const updated = await getSettings();
+  if (!locationDirty) locationSelect.value = updated.location;
+  Object.assign(settings, updated);
 });
 testNotificationButton.addEventListener("click", () => {
   void testNotification();
@@ -128,8 +136,13 @@ function readBadgeWarningCategories(): BadgeWarningCategory[] {
 
 async function save(): Promise<void> {
   const next = readForm();
-  const action = optionsSaveAction(settings, next);
-  await saveSettings(next);
+  // An Options tab left open while the popup quick-switches must not write back its stale
+  // district; omit an untouched location so the partial save preserves the latest choice.
+  const payload: Partial<Settings> = locationDirty ? next : { ...next };
+  if (!locationDirty) delete payload.location;
+  await saveSettings(payload);
+  const saved = await getSettings();
+  const action = optionsSaveAction(settings, saved);
 
   if (action === "refresh-weather") {
     const response = await browserApi.runtime.sendMessage<RefreshWeatherResponse>({
@@ -144,8 +157,8 @@ async function save(): Promise<void> {
     if (!response?.ok) throw new Error(response?.error ?? "Badge update failed");
   }
 
-  Object.assign(settings, next);
-  status.textContent = optionsCopy(next.language).saved;
+  Object.assign(settings, saved);
+  status.textContent = optionsCopy(saved.language).saved;
   setTimeout(() => {
     status.textContent = "";
   }, 1800);

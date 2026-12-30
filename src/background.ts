@@ -7,6 +7,7 @@ import {
   getSettings,
   type NotificationTestResult,
   refreshCurrentWeather,
+  refreshCurrentWind,
   refreshForecast,
   refreshHourlyForecast,
   refreshRainNowcast,
@@ -18,6 +19,7 @@ import {
 } from "./shared/weather-service";
 import type { HourlyForecast } from "./shared/hourly-forecast";
 import { refreshRegionalWeather, type RegionalWeatherSnapshot } from "./shared/regional-weather";
+import type { CurrentWind } from "./shared/wind";
 import type { Language, WeatherData } from "./shared/types";
 
 const FORECAST_REFRESH_MINUTES = 120;
@@ -78,6 +80,7 @@ type RuntimeMessageResponse =
   | { ok: true; data: WeatherData | null }
   | { ok: true; hourly: HourlyForecast | null }
   | { ok: true; regional: RegionalWeatherSnapshot }
+  | { ok: true; wind: CurrentWind | null }
   | { ok: true; notification: NotificationTestResult }
   | { ok: true }
   | { ok: false; error: string };
@@ -101,6 +104,12 @@ browserApi.runtime.onMessage<RefreshWeatherMessage, RuntimeMessageResponse>(asyn
     return {
       ok: true,
       hourly: await refreshHourlyForecast(await getSettings(), { force: message.force === true })
+    };
+  }
+  if (message?.type === "refreshCurrentWind") {
+    return {
+      ok: true,
+      wind: await refreshCurrentWind(await getSettings(), { force: message.force === true })
     };
   }
   if (message?.type === "refreshRainNowcast") {

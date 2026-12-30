@@ -37,6 +37,7 @@ interface LayoutScenario {
   title?: string;
   tropicalCycloneCount?: number;
   tropicalCyclone?: string | null;
+  wind?: [string, string, string] | null;
 }
 
 const scenarios: Array<LayoutScenario & { name: string }> = [
@@ -129,6 +130,26 @@ const scenarios: Array<LayoutScenario & { name: string }> = [
       ["6/24 Wed", "28-33 °C"],
       ["6/25 Thu", "28-32 °C"]
     ]
+  },
+  {
+    name: "English long direction with four warnings and rain nowcast",
+    lang: "en",
+    title: "Heavy Rain",
+    rainNowcast: "Moderate rain in ~50 min, heavy from 16:18",
+    wind: ["Wind (Central Pier)", "ESE", "23"],
+    readings: [
+      ["Temperature", "24°"],
+      ["Humidity", "94%"],
+      ["UV Index", "0.1 <small>(low)</small>"]
+    ],
+    warnings: `
+      <button class="warning-signal warning-signal-rain-black"><img class="warning-signal-icon" src="${ICON}" alt="Black Rainstorm Warning Signal"></button>
+      <button class="warning-signal warning-signal-landslip"><img class="warning-signal-icon" src="${ICON}" alt="Landslip Warning"></button>
+      <button class="warning-signal warning-signal-thunderstorm"><img class="warning-signal-icon" src="${ICON}" alt="Thunderstorm Warning"></button>
+      <button class="warning-signal warning-signal-flooding"><img class="warning-signal-icon" src="${ICON}" alt="Special Announcement on Flooding in the northern New Territories"></button>
+    `,
+    special:
+      "Intense gusts reaching 85 kilometres per hour or above may continue to affect Hong Kong."
   },
   {
     name: "active tropical cyclone without Hong Kong warning",
@@ -406,6 +427,16 @@ test.describe("popup layout", () => {
             return label ? label.scrollWidth <= label.clientWidth + 1 : true;
           })(),
           humidityReading: rect(".legacy-reading:nth-child(2)"),
+          uvReading: rect(".legacy-reading:nth-child(3)"),
+          windReading: optionalRect(".legacy-reading-wind"),
+          windTextFits: (() => {
+            const wind = document.querySelector<HTMLElement>(".legacy-reading-wind strong");
+            return wind ? wind.scrollWidth <= wind.clientWidth + 1 : true;
+          })(),
+          windLabelFits: (() => {
+            const label = document.querySelector<HTMLElement>(".legacy-reading-wind > span");
+            return label ? label.scrollWidth <= label.clientWidth + 1 : true;
+          })(),
           contentLeftPadding: Math.round(rect(".legacy-current").left - rect(".popup-shell").left),
           forecastItemsInside: allInside(".legacy-forecast", ".legacy-forecast-day"),
           signalItemsInside: allInside(".warning-signal-row", ".warning-signal"),
@@ -436,6 +467,28 @@ test.describe("popup layout", () => {
       expect(overlaps(layout.readings, layout.warning)).toBe(false);
       expect(layout.currentTempLabelFits).toBe(true);
       expect(overlaps(layout.currentTemp, layout.humidityReading)).toBe(false);
+      expect(Math.round(layout.humidityReading.height)).toBe(46);
+      expect(Math.round(layout.uvReading.height)).toBe(46);
+      expect(Math.round(layout.currentTemp.height)).toBe(94);
+      if (scenario.wind === null) {
+        expect(layout.windReading).toBeNull();
+      } else {
+        if (!layout.windReading) throw new Error("Missing wind reading card");
+        expect(layout.windReading).not.toBeNull();
+        expect(layout.windTextFits).toBe(true);
+        expect(layout.windLabelFits).toBe(true);
+        expect(layout.windReading.left).toBeGreaterThanOrEqual(layout.current.left);
+        expect(layout.windReading.right).toBeLessThanOrEqual(layout.current.right - 12);
+        expect(layout.windReading.top).toBeGreaterThanOrEqual(layout.uvReading.bottom + 4);
+        expect(layout.windReading.bottom).toBeLessThanOrEqual(layout.current.bottom - 12);
+        expect(overlaps(layout.windReading, layout.warning)).toBe(false);
+        expect(overlaps(layout.windReading, layout.readings)).toBe(false);
+        expect(overlaps(layout.windReading, layout.currentTemp)).toBe(false);
+        expect(overlaps(layout.windReading, layout.humidityReading)).toBe(false);
+        expect(overlaps(layout.windReading, layout.uvReading)).toBe(false);
+        if (layout.rainNowcast)
+          expect(overlaps(layout.windReading, layout.rainNowcast)).toBe(false);
+      }
       if (scenario.rainNowcast) {
         if (!layout.rainNowcast) throw new Error("Missing rain nowcast line");
         expect(layout.rainNowcastTextFits).toBe(true);
@@ -1576,7 +1629,8 @@ async function fixtureHtml({
   title = "大雨",
   tropicalCycloneCount = 0,
   tropicalCyclone = null,
-  warnings
+  warnings,
+  wind
 }: LayoutScenario) {
   const css = await readFile(CSS_PATH, "utf8");
   const language = fixtureLanguage(lang);
@@ -1625,10 +1679,11 @@ async function fixtureHtml({
             <section class="legacy-current">
               <div class="current-title-row"><span class="weather-icon-frame"><img class="main-weather-icon" src="${ICON}" alt=""></span><span class="legacy-weather-title">${title}</span></div>
               <div class="legacy-readings">
-                ${readings.map(([label, value], index) => `<div class="legacy-reading${index === 2 ? " legacy-reading-uv" : ""}"><span>${label}</span><strong>${value}</strong></div>`).join("")}
+                ${readings.map(([label, value], index) => `<div class="legacy-reading${index === 2 ? " legacy-reading-uv" : ""}">${index === 0 ? `<button id="label-current-temp" class="district-selector-toggle" type="button" aria-haspopup="listbox" aria-controls="district-selector-options" aria-expanded="false"><span class="district-selector-label">${label}</span><span class="district-selector-chevron" aria-hidden="true">▾</span></button>` : `<span>${label}</span>`}<strong>${value}</strong></div>`).join("")}
               </div>
               <div class="rain-nowcast"${rainNowcast ? "" : " hidden"}>${rainNowcast ?? ""}</div>
               <div class="warning-signal-row">${warnings}</div>
+              ${wind !== null ? `<div class="legacy-reading legacy-reading-wind"><span>${wind?.[0] ?? ({ tc: "風向／風速", sc: "风向／风速", en: "Wind" } as Record<string, string>)[language] ?? "Wind"}</span><strong><span class="wind-direction">${wind?.[1] ?? ({ tc: "東南", sc: "东南", en: "SE" } as Record<string, string>)[language] ?? "SE"}</span> <span class="wind-speed">${wind?.[2] ?? "9"}</span><small class="wind-unit"> km/h</small></strong></div>` : ""}
             </section>
             <button class="special-weather-card"${special === null ? " hidden" : ""}><div class="special-weather-title">${specialTitle}</div><div class="special-weather-content">${special ?? ""}</div></button>
             <section class="legacy-side-panel">
@@ -1639,10 +1694,14 @@ async function fixtureHtml({
                 ${days.map(([date, temp]) => `<div class="legacy-forecast-day"><div class="legacy-forecast-date">${date}</div><img class="legacy-forecast-icon" src="${ICON}" alt=""><div class="legacy-forecast-temp">${temp}</div><div class="legacy-forecast-humidity"><span class="legacy-forecast-humidity-value">90–100%</span></div></div>`).join("")}
               </div>
             </section>
-            <div class="legacy-meta"><span class="legacy-meta-status"></span><span class="hong-kong-time">香港時間 18:44</span><span class="timestamp">13:30 更新</span></div>
+            <div class="legacy-meta"><span class="legacy-meta-status"><span id="reading-scope-note" class="reading-scope-note"></span></span><span class="hong-kong-time">香港時間 18:44</span><span class="timestamp">13:30 更新</span></div>
           </section>
           <section id="panel-forecast" class="detail-panel" role="tabpanel" aria-labelledby="primary-tab-forecast" tabindex="-1" data-primary-panel="forecast" data-detail-hook="detailed-forecast" hidden><div id="forecast-detail-content" class="detail-panel-body"><h2 id="forecast-detail-title" class="detail-panel-title"></h2><p id="forecast-detail-empty" class="detail-panel-empty"></p></div></section>
           <section id="panel-regional" class="detail-panel" role="tabpanel" aria-labelledby="primary-tab-regional" tabindex="-1" data-primary-panel="regional" data-detail-hook="regional-weather" hidden><div id="regional-detail-content" class="detail-panel-body"><h2 id="regional-detail-title" class="detail-panel-title"></h2><p id="regional-detail-empty" class="detail-panel-empty"></p></div></section>
+          <div id="district-selector-menu" class="district-selector-menu" hidden>
+            <div id="district-selector-heading" class="district-selector-heading">選擇地區</div>
+            <div id="district-selector-options" class="district-selector-options" role="listbox" aria-label="選擇地區"></div>
+          </div>
           <div class="typhoon-track-map-overlay" role="dialog" aria-modal="true" aria-label="熱帶氣旋路徑圖" hidden>
             <div class="typhoon-track-map-panel">
               <button class="typhoon-track-map-close" type="button" aria-label="關閉路徑圖">關閉</button>
