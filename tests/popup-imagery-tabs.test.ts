@@ -20,4 +20,14 @@ describe("popup imagery tabs", () => {
 
     expect(sidePanelFullTitle("typhoon", "tc", 3)).toBe("熱帶氣旋 3");
   });
+
+  test("localizes the satellite tab in tc, sc and en with a full accessible title", () => {
+    expect(sidePanelTabTitle("satellite", "tc", 2)).toBe("衛星");
+    expect(sidePanelTabTitle("satellite", "sc", 2)).toBe("卫星");
+    expect(sidePanelTabTitle("satellite", "en", 2)).toBe("Satellite");
+
+    expect(sidePanelFullTitle("satellite", "tc", 2)).toBe("衛星影像");
+    expect(sidePanelFullTitle("satellite", "sc", 2)).toBe("卫星影像");
+    expect(sidePanelFullTitle("satellite", "en", 2)).toBe("Satellite");
+  });
 });

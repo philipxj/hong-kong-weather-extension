@@ -171,4 +171,4 @@ export interface RainNowcast {
   alerted?: boolean;
 }
 
-export type ImageryType = "radar" | "lightning";
+export type ImageryType = "radar" | "lightning" | "satellite";

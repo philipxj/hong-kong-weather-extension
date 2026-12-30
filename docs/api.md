@@ -184,20 +184,61 @@ Implementation notes:
 ## HKO Imagery and Pages
 
 These resources are used by the popup imagery panel and external-link buttons.
-They are not part of the Weather Information API above, but radar and lightning
-imagery are core extension features and remain covered by the current
-`https://www.hko.gov.hk/*` host permission.
+They are not part of the Weather Information API above, but radar, satellite
+and lightning imagery are core extension features and remain covered by the
+current `https://www.hko.gov.hk/*` host permission (no new permission needed).
 
-| Resource               | URL                                                              | Purpose                                         |
-| ---------------------- | ---------------------------------------------------------------- | ----------------------------------------------- |
-| Radar image list       | `https://www.hko.gov.hk/wxinfo/radars/temp_json/nradar_img.json` | Finds the latest radar image path.              |
-| Radar page             | `https://www.hko.gov.hk/tc/wxinfo/radars/radar_range1.htm`       | Opens the official radar page.                  |
-| Lightning image script | `https://www.hko.gov.hk/wxinfo/llis/llisradar/radar-image.js`    | Finds the latest lightning image filename.      |
-| Lightning image root   | `https://www.hko.gov.hk/wxinfo/llis/llisradar/images`            | Builds the latest lightning image URL.          |
-| Lightning page         | `https://www.hko.gov.hk/tc/wxinfo/llis/llisradar.shtml`          | Opens the official lightning page.              |
-| Typhoon track page     | `https://www.hko.gov.hk/tc/wxinfo/currwx/tc_pos.htm`             | Opens the official tropical cyclone track page. |
-| Active cyclone list    | `https://www.weather.gov.hk/wxinfo/currwx/tc_list.xml`           | Finds active cyclone IDs and track XML URLs.    |
-| Cyclone track XML      | `https://www.weather.gov.hk/wxinfo/currwx/hko_tctrack_{id}.xml`  | Loads the latest analyzed cyclone position.     |
+| Resource               | URL                                                                            | Purpose                                         |
+| ---------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------- |
+| Radar image list       | `https://www.hko.gov.hk/wxinfo/radars/temp_json/nradar_img.json`               | Finds the latest radar image path.              |
+| Radar page             | `https://www.hko.gov.hk/tc/wxinfo/radars/radar_range1.htm`                     | Opens the official radar page.                  |
+| Satellite image script | `https://www.hko.gov.hk/wxinfo/intersat/satellite/image/data/mosaic_HK_VIS.js` | Finds Hong Kong true-colour satellite frames.   |
+| Satellite image root   | `https://www.hko.gov.hk/wxinfo/intersat/satellite/image/t_colour`              | Builds official satellite image URLs.           |
+| Satellite page         | `https://www.hko.gov.hk/en/wxinfo/intersat/satellite/sate.htm`                 | Official HKO satellite imagery page (tab 2).    |
+| Lightning image script | `https://www.hko.gov.hk/wxinfo/llis/llisradar/radar-image.js`                  | Finds the latest lightning image filename.      |
+| Lightning image root   | `https://www.hko.gov.hk/wxinfo/llis/llisradar/images`                          | Builds the latest lightning image URL.          |
+| Lightning page         | `https://www.hko.gov.hk/tc/wxinfo/llis/llisradar.shtml`                        | Opens the official lightning page.              |
+| Typhoon track page     | `https://www.hko.gov.hk/tc/wxinfo/currwx/tc_pos.htm`                           | Opens the official tropical cyclone track page. |
+| Active cyclone list    | `https://www.weather.gov.hk/wxinfo/currwx/tc_list.xml`                         | Finds active cyclone IDs and track XML URLs.    |
+| Cyclone track XML      | `https://www.weather.gov.hk/wxinfo/currwx/hko_tctrack_{id}.xml`                | Loads the latest analyzed cyclone position.     |
+
+### Hong Kong true-colour satellite imagery (verified 30 December 2026)
+
+The official HKO satellite page (`en/wxinfo/intersat/satellite/sate.htm`, tab 2)
+references `mosaic_HK_VIS.js`, a JavaScript array of entries such as
+`["202612301420+301420_HK_VIS_NOAA21.png", " 2026-12-30 14:20 HKT", 0, new Date(1798611600000)]`.
+`src/shared/satellite.ts` parses this text with a regular expression (never
+`eval` or `new Function`), validates each filename, and builds image URLs under
+`/wxinfo/intersat/satellite/image/t_colour/<filename>`; the `+` in the filename
+is literal and must not be encoded as a space. Verified HTTP 200 `image/png`
+(740×740). The tab-1 `e_infrared_nh8_x8MI.js` feed is stale (2020) and is not
+used.
+
+- **Observation time:** the filename's leading `YYYYMMDDHHMM` is Hong Kong time
+  (UTC+8) and is the authoritative observation time. The metadata label repeats
+  the same HKT time. HKO's `new Date(<epoch>)` field in this script is offset by
+  8 hours relative to the label, so it is **not** used; fetch time is never
+  shown as observation time. The caption shows the localized observation
+  date/time and HKO attribution (`© HKSAR Government`).
+- **Ordering and playback:** frames are ordered oldest-first so the newest
+  official frame is last, matching the existing imagery panel's snapshot
+  stepping. Only genuine official frames are shown; no synthetic animation or
+  interpolated timestamps are created. Radar range buttons and radar autoplay
+  stay hidden on the satellite sub-tab.
+- **Staleness policy:** visible satellite passes are roughly three-hourly, so a
+  frame older than four hours (3h nominal interval + 1h tolerance), or more
+  than five minutes in the future, is marked with a localized stale indicator
+  in the imagery caption. The indicator updates on the popup's minute tick.
+- **Lazy loading and cache:** satellite is loaded only when the satellite
+  sub-tab is selected, never in the progressive eager refresh on popup open.
+  Metadata and image URLs share the existing `imageryUrlCache` storage under
+  key `"satellite"` with the 10-minute TTL and stale-cache-on-failure fallback;
+  in-flight requests coalesce. A slow or failed load shows a localized
+  loading/error state with a retry action that forces a fresh metadata request
+  without expanding the popup, changing its dimensions or interrupting radar
+  playback. HKO's [IP notice](https://www.hko.gov.hk/en/readme/readme.htm) and
+  [non-commercial conditions](https://www.hko.gov.hk/en/appweb/applink.htm)
+  apply; for non-commercial use only, with attribution and disclaimer.
 
 ## Bundled HKO Icon Materials
 
@@ -242,27 +283,27 @@ a documented Open Data API; the path, format, station coverage and values
 may change without notice. All 19 selected station IDs were independently
 queried; the existing district temperature-station mappings are retained:
 
-| Location | OCF station |
-| --- | --- |
-| Default | HKO (Hong Kong Observatory) |
-| Central & Western | HKP |
-| Wan Chai | HPV |
-| Eastern | SKW |
-| Southern | HKS |
-| Yau Tsim Mong | KP |
-| Sham Shui Po | SSP |
-| Kowloon City | KLT |
-| Wong Tai Sin | WTS |
-| Kwun Tong | KTG |
-| Kwai Tsing | TY1 |
-| Tsuen Wan | TW |
-| Tuen Mun | TUN |
-| Yuen Long | YLP |
-| North | TKL |
-| Tai Po | TPO |
-| Sha Tin | SHA |
-| Sai Kung | JKB |
-| Islands | HKA |
+| Location          | OCF station                 |
+| ----------------- | --------------------------- |
+| Default           | HKO (Hong Kong Observatory) |
+| Central & Western | HKP                         |
+| Wan Chai          | HPV                         |
+| Eastern           | SKW                         |
+| Southern          | HKS                         |
+| Yau Tsim Mong     | KP                          |
+| Sham Shui Po      | SSP                         |
+| Kowloon City      | KLT                         |
+| Wong Tai Sin      | WTS                         |
+| Kwun Tong         | KTG                         |
+| Kwai Tsing        | TY1                         |
+| Tsuen Wan         | TW                          |
+| Tuen Mun          | TUN                         |
+| Yuen Long         | YLP                         |
+| North             | TKL                         |
+| Tai Po            | TPO                         |
+| Sha Tin           | SHA                         |
+| Sai Kung          | JKB                         |
+| Islands           | HKA                         |
 
 Observed fields: matching `StationCode`, `Latitude`, `Longitude`,
 `LastModified` (HKT YYYYMMDDHHmmss), `ModelTime`, and

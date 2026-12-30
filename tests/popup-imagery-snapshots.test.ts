@@ -51,4 +51,16 @@ describe("popup imagery snapshots", () => {
       { originalIndex: 2, url: "radar-2" }
     ]);
   });
+
+  test("shows consecutive latest satellite frames without skipping passes", () => {
+    const urls = Array.from({ length: 7 }, (_, index) => `satellite-${index}`);
+
+    expect(selectImagerySnapshots("satellite", urls)).toEqual([
+      { originalIndex: 2, url: "satellite-2" },
+      { originalIndex: 3, url: "satellite-3" },
+      { originalIndex: 4, url: "satellite-4" },
+      { originalIndex: 5, url: "satellite-5" },
+      { originalIndex: 6, url: "satellite-6" }
+    ]);
+  });
 });
