@@ -201,8 +201,9 @@ export async function getSettings(): Promise<Settings> {
 }
 
 export async function saveSettings(settings: Partial<Settings>): Promise<void> {
+  const stored = await browserApi.storage.sync.get<Partial<Settings>>(STORAGE_KEYS.settings);
   await browserApi.storage.sync.set({
-    [STORAGE_KEYS.settings]: normalizeSettings(settings)
+    [STORAGE_KEYS.settings]: normalizeSettings({ ...stored[STORAGE_KEYS.settings], ...settings })
   });
 }
 

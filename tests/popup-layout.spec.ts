@@ -1606,7 +1606,7 @@ async function fixtureHtml({
             <section class="legacy-current">
               <div class="current-title-row"><span class="weather-icon-frame"><img class="main-weather-icon" src="${ICON}" alt=""></span><span class="legacy-weather-title">${title}</span></div>
               <div class="legacy-readings">
-                ${readings.map(([label, value], index) => `<div class="legacy-reading${index === 2 ? " legacy-reading-uv" : ""}"><span>${label}</span><strong>${value}</strong></div>`).join("")}
+                ${readings.map(([label, value], index) => `<div class="legacy-reading${index === 2 ? " legacy-reading-uv" : ""}">${index === 0 ? `<button id="label-current-temp" class="district-selector-toggle" type="button" aria-haspopup="listbox" aria-controls="district-selector-options" aria-expanded="false"><span class="district-selector-label">${label}</span><span class="district-selector-chevron" aria-hidden="true">▾</span></button>` : `<span>${label}</span>`}<strong>${value}</strong></div>`).join("")}
               </div>
               <div class="rain-nowcast"${rainNowcast ? "" : " hidden"}>${rainNowcast ?? ""}</div>
               <div class="warning-signal-row">${warnings}</div>
@@ -1620,8 +1620,12 @@ async function fixtureHtml({
                 ${days.map(([date, temp]) => `<div class="legacy-forecast-day"><div class="legacy-forecast-date">${date}</div><img class="legacy-forecast-icon" src="${ICON}" alt=""><div class="legacy-forecast-temp">${temp}</div><div class="legacy-forecast-humidity"><span class="legacy-forecast-humidity-value">90–100%</span></div></div>`).join("")}
               </div>
             </section>
-            <div class="legacy-meta"><span class="legacy-meta-status"></span><span class="hong-kong-time">香港時間 18:44</span><span class="timestamp">13:30 更新</span></div>
+            <div class="legacy-meta"><span class="legacy-meta-status"><span id="reading-scope-note" class="reading-scope-note"></span></span><span class="hong-kong-time">香港時間 18:44</span><span class="timestamp">13:30 更新</span></div>
           </section>
+          <div id="district-selector-menu" class="district-selector-menu" hidden>
+            <div id="district-selector-heading" class="district-selector-heading">選擇地區</div>
+            <div id="district-selector-options" class="district-selector-options" role="listbox" aria-label="選擇地區"></div>
+          </div>
           <div class="typhoon-track-map-overlay" role="dialog" aria-modal="true" aria-label="熱帶氣旋路徑圖" hidden>
             <div class="typhoon-track-map-panel">
               <button class="typhoon-track-map-close" type="button" aria-label="關閉路徑圖">關閉</button>

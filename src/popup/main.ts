@@ -41,7 +41,12 @@ import { loadImageryProgressively } from "./imagery-loader";
 import { selectImagerySnapshots } from "./imagery-snapshots";
 import { sidePanelFullTitle, sidePanelTabTitle } from "./imagery-tabs";
 import { compactRadarRangeLabel } from "./radar-range-label";
-import { currentTemperatureLabel, rainNowcastView } from "./location-reading";
+import {
+  acceptRainNowcastResponse,
+  rainNowcastView,
+  readingScope
+} from "./location-reading";
+import { createLocationSelector } from "./location-selector";
 import { DEFAULT_LOCATION_ID, selectLocationTemperature } from "../shared/hk-locations";
 
 // Hourly forecast rendering and localized controls share the popup rendering owner.
@@ -745,7 +750,9 @@ const els = {
   topUvValue: query<HTMLElement>("#top-uv-value"),
   topUvDesc: query<HTMLElement>("#top-uv-desc"),
   topSummary: query<HTMLElement>("#top-summary"),
-  labelCurrentTemp: query<HTMLElement>("#label-current-temp"),
+  labelCurrentTemp: query<HTMLButtonElement>("#label-current-temp"),
+  districtSelectorMenu: query<HTMLElement>("#district-selector-menu"),
+  readingScopeNote: query<HTMLElement>("#reading-scope-note"),
   rainNowcast: query<HTMLElement>("#rain-nowcast"),
   rainDistrictPrompt: query<HTMLElement>("#rain-district-prompt"),
   rainDistrictPromptOpen: query<HTMLButtonElement>("#rain-district-prompt-open"),
@@ -799,6 +806,16 @@ const els = {
 
 const hourlyStrip = new HourlyStrip(query("#hourly-forecast"));
 let hourlyLoadGeneration = 0;
+let loadGeneration = 0;
+let districtGeneration = 0;
+
+const districtSelector = createLocationSelector({
+  toggle: els.labelCurrentTemp,
+  menu: els.districtSelectorMenu,
+  onApplied: (settings) => {
+    void onDistrictApplied(settings);
+  }
+});
 
 query<HTMLButtonElement>("#refresh").addEventListener("click", () => {
   void load({ force: true });
@@ -926,20 +943,29 @@ await loadRainDistrictPromptPreference();
 await load();
 
 async function load({ force = false }: { force?: boolean } = {}): Promise<void> {
-  state.settings = await getSettings();
+  const generation = ++loadGeneration;
+  districtGeneration = generation;
+  const settings = await getSettings();
+  if (generation !== loadGeneration) return;
+  state.settings = settings;
   applyLanguage(state.settings.language);
   setUpdating(true);
 
   try {
     const cached = await getCachedWeather();
+    if (generation !== loadGeneration) return;
     if (cached && cachedMatchesSettings(cached) && !force) {
       state.data = cached;
       render();
     }
 
-    state.data = await refreshThroughBackground(force);
+    const data = await refreshThroughBackground(force);
+    if (generation !== loadGeneration) return;
+    state.data = data;
   } catch (error) {
+    if (generation !== loadGeneration) return;
     const cached = await getCachedWeather();
+    if (generation !== loadGeneration) return;
     if (cached && cachedMatchesSettings(cached)) {
       state.data = {
         ...cached,
@@ -953,11 +979,31 @@ async function load({ force = false }: { force?: boolean } = {}): Promise<void> 
       return;
     }
   } finally {
-    setUpdating(false);
-    if (state.data) void loadHourlyForecast(force);
+    if (generation === loadGeneration) {
+      setUpdating(false);
+      if (state.data) void loadHourlyForecast(force);
+    }
   }
   render();
   if (hasChosenDistrict()) void loadRainNowcast(force);
+}
+
+/** Applies a district change from the Overview label or the regional tab (#83). */
+async function onDistrictApplied(settings: Settings): Promise<void> {
+  const generation = ++loadGeneration;
+  districtGeneration = generation;
+  state.settings = settings;
+  // The single cache document still holds the previous district's nowcast; hide it until
+  // the authoritative background refresh returns one for the new selection.
+  if (state.data) state.data = { ...state.data, rainNowcast: null };
+  applyLanguage(settings.language);
+  if (!state.data) {
+    await load();
+    return;
+  }
+  render();
+  void loadHourlyForecast(false);
+  if (hasChosenDistrict()) void loadRainNowcast(false);
 }
 
 /** Load separately so a slow or undocumented OCF source cannot block the Overview. */
@@ -966,6 +1012,7 @@ async function loadHourlyForecast(force: boolean): Promise<void> {
   if (!settings) return;
   const station = hourlyStationForLocation(settings.location);
   const generation = ++hourlyLoadGeneration;
+  const district = districtGeneration;
   let forecast: HourlyForecast | null = null;
   try {
     const response = await browserApi.runtime.sendMessage<{
@@ -981,6 +1028,7 @@ async function loadHourlyForecast(force: boolean): Promise<void> {
   }
   if (
     generation !== hourlyLoadGeneration ||
+    district !== districtGeneration ||
     state.settings?.location !== settings.location ||
     state.settings?.language !== settings.language
   )
@@ -990,16 +1038,26 @@ async function loadHourlyForecast(force: boolean): Promise<void> {
 
 /** The nowcast is a separate, slower download, so it fills in after the rest of the popup. */
 async function loadRainNowcast(force: boolean): Promise<void> {
+  const generation = districtGeneration;
+  const location = state.settings?.location ?? DEFAULT_LOCATION_ID;
   try {
     const response = await browserApi.runtime.sendMessage<RefreshRainNowcastResponse>({
       type: "refreshRainNowcast",
       force
     });
     const current = state.data;
-    if (!response?.ok || !response.data || !current) return;
-    if (response.data.language !== current.language) return;
-    state.data = { ...current, rainNowcast: response.data.rainNowcast ?? null };
-    renderRainNowcastFor(state.data);
+    if (!current) return;
+    const next = acceptRainNowcastResponse(
+      current,
+      response,
+      location,
+      generation,
+      districtGeneration,
+      Date.now()
+    );
+    if (!next) return;
+    state.data = next;
+    renderRainNowcastFor(next);
   } catch {
     // The rain line is optional; keep whatever is already shown.
   }
@@ -1054,10 +1112,6 @@ function render(): void {
   setWeatherIcon(els.weatherIcon, data.current.icon, caption);
   const location = state.settings?.location ?? DEFAULT_LOCATION_ID;
   const temperature = selectLocationTemperature(data.current, location, data.language);
-  els.labelCurrentTemp.textContent = currentTemperatureLabel(
-    temperature.locationName,
-    data.language
-  );
   els.topTemp.textContent = formatDegree(temperature.value);
   els.topHumidity.textContent = formatUnit(data.current.humidity, "%");
   els.topUvValue.textContent = String(data.current.uvIndex ?? "--");
@@ -1877,7 +1931,13 @@ function applyLanguage(language: Language): void {
   const localized = copy(language);
   document.documentElement.lang =
     language === "en" ? "en" : language === "sc" ? "zh-Hans" : "zh-Hant";
-  els.labelCurrentTemp.textContent = currentTemperatureLabel(null, language);
+  const location = state.settings?.location ?? DEFAULT_LOCATION_ID;
+  districtSelector.render(language, location);
+  const scope = readingScope(location, language);
+  els.readingScopeNote.textContent = scope.note ?? "";
+  els.labelCurrentTemp.parentElement?.setAttribute("title", scope.temperatureTitle);
+  els.labelHumidity.parentElement?.setAttribute("title", scope.humidityTitle);
+  els.labelUv.parentElement?.setAttribute("title", scope.uvTitle);
   els.labelHumidity.textContent = localized.humidity;
   els.labelUv.textContent = localized.uvIndex;
   els.specialWeatherTitle.textContent = localized.specialWeather;
