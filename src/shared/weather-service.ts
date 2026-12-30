@@ -21,6 +21,7 @@ import { fetchHko } from "./hko-request";
 import {
   hkoCurrentSchema,
   hkoForecastSchema,
+  hkoHourlyRainfallSchema,
   hkoWarnsumSchema,
   hkoWarningInfoSchema,
   type HkoCurrent,
@@ -29,6 +30,12 @@ import {
   type HkoWarnsum,
   type HkoWarningInfo
 } from "./hko-schemas";
+import type {
+  RegionalDatasetEnvelope,
+  RegionalHumidityData,
+  RegionalRainfallData,
+  RegionalStationsData
+} from "./regional-weather";
 import { toolbarWarningIconAssetPath, weatherIconAssetPath } from "./local-weather-assets";
 import { fetchRainNowcastNear } from "./rain-nowcast-range";
 import {
@@ -1436,6 +1443,166 @@ export function parseLatestUvCsv(text: string): LatestUvIndex | null {
     updatedAt: match[1] ?? "",
     value
   };
+}
+
+/** Normalizes official rhrread station readings for the regional dashboard only. */
+export function parseRegionalStations(
+  value: unknown
+): RegionalDatasetEnvelope<RegionalStationsData> | null {
+  let raw: HkoCurrent;
+  try {
+    raw = hkoCurrentSchema.parse(value);
+  } catch {
+    return null;
+  }
+  const temperatureData = raw.temperature?.data;
+  if (!temperatureData?.length) return null;
+
+  const temperatures: Record<string, number> = {};
+  for (const item of temperatureData) {
+    if (
+      typeof item.place === "string" &&
+      typeof item.value === "number" &&
+      Number.isFinite(item.value)
+    ) {
+      temperatures[item.place] = item.value;
+    }
+  }
+  const rainfallByDistrict: RegionalStationsData["rainfallByDistrict"] = {};
+  for (const item of raw.rainfall?.data ?? []) {
+    if (
+      typeof item.place === "string" &&
+      typeof item.max === "number" &&
+      Number.isFinite(item.max)
+    ) {
+      rainfallByDistrict[item.place] = {
+        max: item.max,
+        main: item.main === "TRUE" || item.main === true
+      };
+    }
+  }
+  const humidityByPlace: Record<string, number> = {};
+  for (const item of raw.humidity?.data ?? []) {
+    if (
+      typeof item.place === "string" &&
+      typeof item.value === "number" &&
+      Number.isFinite(item.value)
+    ) {
+      humidityByPlace[item.place] = item.value;
+    }
+  }
+  const sourceTime = raw.temperature?.recordTime ?? raw.rainfall?.endTime ?? raw.updateTime ?? null;
+  return {
+    sourceTime: validRegionalIsoTime(sourceTime),
+    data: {
+      temperatures,
+      rainfallByDistrict,
+      humidityByPlace,
+      rainfallInterval: {
+        start: validRegionalIsoTime(raw.rainfall?.startTime),
+        end: validRegionalIsoTime(raw.rainfall?.endTime)
+      }
+    }
+  };
+}
+
+/** Official hourlyRainfall.php: past 1 hour at automatic weather stations; "M" means missing. */
+export function parseHourlyRainfall(
+  value: unknown
+): RegionalDatasetEnvelope<RegionalRainfallData> | null {
+  let raw: ReturnType<typeof hkoHourlyRainfallSchema.parse>;
+  try {
+    raw = hkoHourlyRainfallSchema.parse(value);
+  } catch {
+    return null;
+  }
+  const sourceTime = validRegionalIsoTime(raw.obsTime);
+  if (!sourceTime || !raw.hourlyRainfall?.length) return null;
+
+  const byStation: Record<string, number | null> = {};
+  for (const item of raw.hourlyRainfall) {
+    if (!item.automaticWeatherStation) continue;
+    if (item.unit && item.unit.trim().toLowerCase() !== "mm") {
+      byStation[item.automaticWeatherStation] = null;
+      continue;
+    }
+    byStation[item.automaticWeatherStation] = parseOptionalRainfallValue(item.value);
+  }
+  return { sourceTime, data: { byStation } };
+}
+
+function parseOptionalRainfallValue(value: unknown): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!/^-?\d+(?:\.\d+)?$/.test(trimmed)) return null;
+  const number = Number(trimmed);
+  return Number.isFinite(number) ? number : null;
+}
+
+/** HKO AWS website latestReadings_AWS1_v2.txt: station-code RH readings and HKT header time. */
+export function parseAwsLatestReadings(
+  text: string
+): RegionalDatasetEnvelope<RegionalHumidityData> | null {
+  const normalized = text.replace(/^\uFEFF/, "").trim();
+  if (!normalized) return null;
+  const lines = normalized.split(/\r?\n/);
+  const timeMatch = lines[0]?.match(
+    /Latest readings recorded at (\d{1,2}):(\d{2}) Hong Kong Time (\d{1,2}) ([A-Za-z]+) (\d{4})/i
+  );
+  if (!timeMatch) return null;
+  const month = monthNumber(timeMatch[4] ?? "");
+  if (!month) return null;
+  const hour = timeMatch[1]?.padStart(2, "0");
+  const day = timeMatch[3]?.padStart(2, "0");
+  const sourceTime = `${timeMatch[5]}-${month}-${day}T${hour}:${timeMatch[2]}:00+08:00`;
+  if (!Number.isFinite(Date.parse(sourceTime))) return null;
+
+  const header = lines[1]?.split(",").map((cell) => cell.trim().toUpperCase()) ?? [];
+  const stnIndex = header.indexOf("STN");
+  const rhIndex = header.indexOf("RH");
+  if (stnIndex < 0 || rhIndex < 0) return null;
+
+  const byCode: Record<string, number | null> = {};
+  for (const line of lines.slice(2)) {
+    const cells = line.split(",").map((cell) => cell.trim());
+    const code = cells[stnIndex]?.toUpperCase();
+    if (!code || !/^[A-Z0-9]+$/.test(code)) continue;
+    const value = cells[rhIndex];
+    byCode[code] = parseOptionalHumidityValue(value);
+  }
+  if (!Object.keys(byCode).length) return null;
+  return { sourceTime, data: { byCode } };
+}
+
+function parseOptionalHumidityValue(value: string | undefined): number | null {
+  if (!value || !/^\d+(?:\.\d+)?$/.test(value)) return null;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 && number <= 100 ? number : null;
+}
+
+function monthNumber(name: string): string | null {
+  const months = [
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december"
+  ];
+  const index = months.indexOf(name.toLowerCase());
+  return index < 0 ? null : String(index + 1).padStart(2, "0");
+}
+
+function validRegionalIsoTime(value: unknown): string | null {
+  if (typeof value !== "string" || !value) return null;
+  return Number.isFinite(Date.parse(value)) ? value : null;
 }
 
 interface TropicalCycloneListEntry {
