@@ -114,6 +114,47 @@ describe("current wind cache and failure isolation", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  test("hides the reading when cached observations expire after a long outage", async () => {
+    expect(await refreshCurrentWind(settings())).toMatchObject({ speedKmh: 9 });
+    vi.setSystemTime(NOW + 31 * 60_000);
+    vi.mocked(fetch).mockResolvedValueOnce(new Response("maintenance", { status: 404 }));
+    expect(await refreshCurrentWind(settings())).toBeNull();
+  });
+
+  test("concurrent district switches each receive their own mapped station reading", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response(
+        windCsv("tc", "中環碼頭", "東", "9") +
+          "202612301530,沙田,西北,18,24\n" +
+          "202612301530,黃竹坑,無風, ,0\n"
+      )
+    );
+    const [central, shaTin, southern] = await Promise.all([
+      refreshCurrentWind(settings({ location: "central-western" })),
+      refreshCurrentWind(settings({ location: "sha-tin" })),
+      refreshCurrentWind(settings({ location: "southern" }))
+    ]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(central).toMatchObject({
+      station: "中環碼頭",
+      fallback: false,
+      direction: "E",
+      speedKmh: 9
+    });
+    expect(shaTin).toMatchObject({
+      station: "沙田",
+      fallback: false,
+      direction: "NW",
+      speedKmh: 18
+    });
+    expect(southern).toMatchObject({
+      station: "黃竹坑",
+      fallback: false,
+      direction: "calm",
+      speedKmh: null
+    });
+  });
+
   test("language change fetches the localized CSV without breaking the weather cache", async () => {
     await refreshCurrentWind(settings());
     expect(fetch).toHaveBeenCalledWith(WIND_URLS.tc, expect.anything());

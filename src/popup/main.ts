@@ -1020,7 +1020,11 @@ async function loadCurrentWind(force: boolean): Promise<void> {
       force
     });
     if (!response?.ok) return;
-    if (state.settings?.language !== settings.language) return;
+    if (
+      state.settings?.language !== settings.language ||
+      state.settings?.location !== settings.location
+    )
+      return;
     state.wind = response.wind ?? null;
     renderWind();
   } catch {

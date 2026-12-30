@@ -122,9 +122,12 @@ Cache and failure behaviour:
   popup open reuses a fresh cache and the refresh button forces a request.
 - Requests go through `fetchHko` (HTTPS `data.weather.gov.hk`, 10-second timeout,
   bounded retry for network/429/5xx).
-- A failed, stale or malformed response keeps the last valid snapshot and never
-  writes to `weatherCache` or its slice states, so wind cannot make weather,
-  warnings, badge or imagery stale or delay them.
+- A failed, stale or malformed response keeps the last valid snapshot while the
+  observation is still within 30 minutes, and hides the wind card once the
+  observation expires. It never writes to `weatherCache` or its slice states, so
+  wind cannot make weather, warnings, badge or imagery stale or delay them.
+- The CSV download coalesces per language; station selection is performed per
+  caller so concurrent district switches always show their own mapped station.
 
 Refresh paths:
 
