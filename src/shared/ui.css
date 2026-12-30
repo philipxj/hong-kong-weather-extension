@@ -472,6 +472,77 @@ body.popup-page {
   display: none;
 }
 
+.primary-tabs {
+  position: absolute;
+  top: 4px;
+  left: 12px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+}
+
+.primary-tab {
+  height: 18px;
+  padding: 0 9px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.primary-tab:hover {
+  color: var(--text-strong);
+  background: var(--accent-soft);
+}
+
+.primary-tab[aria-selected="true"] {
+  color: var(--accent-contrast);
+  background: var(--accent);
+}
+
+.primary-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.detail-panel {
+  position: absolute;
+  top: 26px;
+  right: 52px;
+  bottom: 7px;
+  left: 12px;
+  overflow-y: auto;
+  padding: 12px;
+  color: var(--text-strong);
+  background: var(--surface-card-strong);
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+}
+
+.detail-panel-body {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.detail-panel-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 750;
+}
+
+.detail-panel-empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
 .legacy-content {
   position: relative;
   display: grid;
@@ -926,6 +997,10 @@ html[lang="en"] .legacy-weather-title {
   padding-top: 0;
   padding-right: 26px;
   background: transparent;
+}
+
+.legacy-side-panel:has(.imagery-card.is-expanded) {
+  z-index: 3;
 }
 
 .imagery-card {
@@ -2073,12 +2148,32 @@ html[lang="en"] .legacy-forecast-date {
 
 .popup-page .error-panel {
   position: absolute;
-  left: 28px;
-  right: 28px;
-  top: 14px;
+  top: 4px;
+  left: 275px;
+  right: 52px;
   z-index: 3;
+  display: block;
+  height: 18px;
   margin: 0;
+  padding: 1px 6px;
+  overflow: hidden;
+  font-size: 10px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body.popup-page.has-fatal-error .error-panel {
+  top: 26px;
+  left: 12px;
+  right: 52px;
+  height: auto;
+  padding: 7px 8px;
   font-size: 13px;
+  line-height: 1.35;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
 }
 
 .popup-page .loading-state {
