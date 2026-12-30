@@ -49,6 +49,7 @@ import type {
   BadgeWarningCategory,
   CurrentWeather,
   ForecastDay,
+  ForecastOverview,
   Language,
   RadarRangeKm,
   NotificationWarningCategory,
@@ -561,11 +562,19 @@ export async function refreshForecast(settings: Settings | null = null): Promise
         return cached ?? createEmptyWeatherData(activeSettings.language);
       }
       const base = cacheForLanguage(cached, activeSettings.language);
-      return withWeatherSliceState({ ...base, forecast: normalizeForecast(forecast) }, "forecast", {
-        fetchedAt,
-        stale: false,
-        error: null
-      });
+      return withWeatherSliceState(
+        {
+          ...base,
+          forecast: normalizeForecast(forecast),
+          forecastOverview: normalizeForecastOverview(forecast)
+        },
+        "forecast",
+        {
+          fetchedAt,
+          stale: false,
+          error: null
+        }
+      );
     });
     return next;
   } catch (error) {
@@ -1113,6 +1122,7 @@ export function normalizeWeather({
     error,
     current: normalizeCurrentWeather(current, warnings, settings, latestUv),
     forecast: normalizeForecast(forecast),
+    forecastOverview: normalizeForecastOverview(forecast),
     tropicalCyclones,
     warnings,
     warningInfo: normalizeWarningInfo(warningInfo)
@@ -1184,6 +1194,15 @@ function normalizeForecast(forecast: HkoForecast): ForecastDay[] {
       text: item.forecastWeather || "",
       wind: item.forecastWind || ""
     }));
+}
+
+function normalizeForecastOverview(forecast: HkoForecast): ForecastOverview | null {
+  const generalSituation = (forecast.generalSituation || "").trim();
+  if (!generalSituation) return null;
+  return {
+    generalSituation,
+    updateTime: (forecast.updateTime || "").trim()
+  };
 }
 
 function normalizeWarningInfo(warningInfo: HkoWarningInfo): WarningInfo[] {

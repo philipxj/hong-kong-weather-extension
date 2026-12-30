@@ -43,6 +43,12 @@ import { sidePanelFullTitle, sidePanelTabTitle } from "./imagery-tabs";
 import { compactRadarRangeLabel } from "./radar-range-label";
 import { currentTemperatureLabel, rainNowcastView } from "./location-reading";
 import { DEFAULT_LOCATION_ID, selectLocationTemperature } from "../shared/hk-locations";
+import {
+  FORECAST_PANEL_ID,
+  forecastCopy,
+  installForecastPanelNavigation,
+  renderForecastPanel
+} from "./forecast-panel";
 
 // Hourly forecast rendering and localized controls share the popup rendering owner.
 const HOURLY_VISIBLE_HOURS = 7;
@@ -920,6 +926,7 @@ els.imageryTabs.forEach((tab) => {
 });
 
 els.loading.textContent = "Loading weather data...";
+installForecastPanelNavigation();
 startHongKongTimeClock();
 await loadImageryStepHintPreference();
 await loadRainDistrictPromptPreference();
@@ -1070,6 +1077,7 @@ function render(): void {
   renderTropicalCyclonePanel(data.tropicalCyclones);
   renderWarningSignals(data.warnings);
   renderForecast(data.forecast);
+  renderForecastPanel(data, { loading: state.updating });
   selectSidePanel(defaultSidePanelType());
   void runImageryLoad("popup-imagery", loadImagery);
 }
@@ -1804,6 +1812,9 @@ function renderForecast(forecast: ForecastDay[]): void {
   forecast.slice(0, 7).forEach((item) => {
     const row = document.createElement("div");
     row.className = "legacy-forecast-day";
+    row.dataset.forecastDate = item.date;
+    row.tabIndex = 0;
+    row.setAttribute("role", "button");
 
     const date = document.createElement("div");
     date.className = "legacy-forecast-date";
@@ -1845,6 +1856,7 @@ function renderFatalError(error: unknown): void {
 function setUpdating(value: boolean): void {
   state.updating = value;
   els.updating.hidden = !value;
+  if (state.data) renderForecastPanel(state.data, { loading: value });
 }
 
 function startHongKongTimeClock(): void {
@@ -1899,6 +1911,9 @@ function applyLanguage(language: Language): void {
   query<HTMLButtonElement>("#settings").title = localized.settings;
   query<HTMLButtonElement>("#settings").setAttribute("aria-label", localized.settings);
   renderSidePanelTabLabels(language);
+  document
+    .getElementById(FORECAST_PANEL_ID)
+    ?.setAttribute("aria-label", forecastCopy(language).panelLabel);
 }
 
 function activeLanguage(): Language {

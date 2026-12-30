@@ -2500,3 +2500,224 @@ html.popup-page.hourly-popup body.popup-page {
 .hourly-forecast [hidden] {
   display: none !important;
 }
+
+/* Nine-day Forecast detail panel (#81 tab contract); Overview layout is untouched. */
+.legacy-forecast-day[data-forecast-date] {
+  cursor: pointer;
+}
+
+.forecast-panel {
+  position: absolute;
+  /* #81 can set --forecast-tab-space on .popup-shell to clear its tab strip. */
+  top: calc(22px + var(--forecast-tab-space, 0px));
+  right: 50px;
+  bottom: 25px;
+  left: 12px;
+  z-index: 1;
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--text-strong);
+}
+
+.forecast-panel-header {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.forecast-panel-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 22px;
+}
+
+.forecast-panel-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 750;
+  line-height: 1.2;
+}
+
+.forecast-detail-back {
+  padding: 2px 8px;
+  color: var(--text-strong);
+  background: var(--surface-card-strong);
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.forecast-detail-back:hover {
+  background: var(--surface-card-muted);
+}
+
+.forecast-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 8px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-soft);
+  border-radius: 7px;
+}
+
+.forecast-overview-label {
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.forecast-general-situation {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.28;
+  overflow-wrap: anywhere;
+}
+
+.forecast-overview-issued {
+  color: var(--text-muted);
+  font-size: 9.5px;
+}
+
+.forecast-overview-missing,
+.forecast-panel-loading,
+.forecast-panel-stale,
+.forecast-panel-error {
+  font-size: 10.5px;
+  line-height: 1.2;
+}
+
+.forecast-overview-missing {
+  color: var(--text-muted);
+}
+
+.forecast-panel-loading {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.forecast-panel-stale {
+  color: var(--color-warning);
+  font-weight: 600;
+}
+
+.forecast-panel-error {
+  color: var(--color-danger);
+}
+
+.forecast-detail-list {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 4px;
+  padding: 1px 4px 1px 1px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.forecast-detail-day {
+  display: grid;
+  grid-template-columns: 96px 32px 84px 74px 132px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 4px 8px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(31, 53, 76, 0.05);
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.forecast-detail-day:hover {
+  background: var(--surface-card-strong);
+}
+
+.forecast-detail-day.is-focused {
+  background: var(--surface-card-strong);
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.forecast-detail-day:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.forecast-detail-date {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.forecast-detail-icon {
+  display: block;
+  width: 28px;
+  height: 28px;
+  padding: 1px;
+  background: rgba(255, 255, 255, 0.6);
+  border-radius: 6px;
+  object-fit: contain;
+}
+
+.forecast-detail-temp {
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.forecast-detail-humidity {
+  color: #39799e;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.forecast-detail-wind {
+  color: var(--text-muted);
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+
+.forecast-detail-text {
+  overflow-wrap: anywhere;
+}
+
+html[lang="en"] .forecast-detail-day {
+  grid-template-columns: 102px 30px 80px 78px 140px minmax(0, 1fr);
+  font-size: 10.5px;
+}
+
+.forecast-panel-footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 1px;
+  color: var(--text-muted);
+  font-size: 9.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.forecast-panel-source,
+.forecast-panel-update {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.forecast-panel-update {
+  flex: none;
+}
+
