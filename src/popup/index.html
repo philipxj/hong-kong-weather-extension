@@ -53,7 +53,7 @@
 
           <div class="legacy-readings">
             <div class="legacy-reading">
-              <span id="label-current-temp">現時氣溫</span>
+              <button id="label-current-temp" class="district-selector-toggle" type="button" aria-haspopup="listbox" aria-controls="district-selector-options" aria-expanded="false"><span class="district-selector-label">現時氣溫</span><span class="district-selector-chevron" aria-hidden="true">▾</span></button>
               <strong id="top-temp">--</strong>
             </div>
             <div class="legacy-reading">
@@ -291,11 +291,21 @@
           <span class="legacy-meta-status">
             <span id="updating" class="updating" hidden>Updating...</span>
             <span id="cache-note"></span>
+            <span id="reading-scope-note" class="reading-scope-note"></span>
           </span>
           <span id="hong-kong-time" class="hong-kong-time">香港時間 --:--</span>
           <span id="last-updated" class="timestamp">Last updated: --</span>
         </div>
       </section>
+      <div id="district-selector-menu" class="district-selector-menu" hidden>
+        <div id="district-selector-heading" class="district-selector-heading">選擇地區</div>
+        <div
+          id="district-selector-options"
+          class="district-selector-options"
+          role="listbox"
+          aria-label="選擇地區"
+        ></div>
+      </div>
       <div
         id="typhoon-track-map-overlay"
         class="typhoon-track-map-overlay"
