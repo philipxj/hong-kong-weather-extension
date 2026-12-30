@@ -72,16 +72,71 @@ tries the dedicated latest 15-minute UV Open Data CSV and falls back to
 DATA.GOV.HK dataset:
 https://data.gov.hk/tc-data/dataset/hk-hko-rss-latest-fifteen-minute-mean-uv-index
 
+## Latest 10-minute regional mean wind CSV
+
+The popup shows one compact local wind reading (direction + 10-minute mean speed)
+from the official HKO Open Data regional automatic weather station dataset.
+This is a **current local observation**, not `fnd.forecastWind` (forecast wind)
+and not tropical-cyclone-centre maximum wind from the cyclone track XML.
+
+| Language | URL                                                                                         |
+| -------- | ------------------------------------------------------------------------------------------- |
+| `tc`     | `https://data.weather.gov.hk/weatherAPI/hko_data/regional-weather/latest_10min_wind_uc.csv` |
+| `sc`     | `https://data.weather.gov.hk/weatherAPI/hko_data/regional-weather/latest_10min_wind_sc.csv` |
+| `en`     | `https://data.weather.gov.hk/weatherAPI/hko_data/regional-weather/latest_10min_wind.csv`    |
+
+Official documentation:
+
+- DATA.GOV.HK dataset: https://data.gov.hk/en-data/dataset/hk-hko-rss-latest-ten-minute-wind-info
+- File layout and field dictionary:
+  https://data.weather.gov.hk/weatherAPI/hko_data/regional-weather/HKO_open_data_10min_wind_Documentation.pdf
+
+Verified on 30 December 2026: the file has a header plus 30 automatic weather
+station rows; HKO updates it about every 10 minutes. Columns are
+`YYYYMMDDHHmn` (Hong Kong time), station name (localized to the CSV language),
+10-minute mean wind direction (compass points / `Calm` / `Variable` / `N/A`),
+10-minute mean speed in **km/hour** (blank when calm, `N/A` when unavailable),
+and 10-minute maximum gust in km/hour. The data is provisional. The extension
+parses and validates the documented column schema, timestamp, direction and
+speed range in `src/shared/wind.ts`; it does not display gust, which is outside
+the issue's scope. Calm renders as localized "Calm" / "無風" / "无风" with `--`
+speed (HKO leaves the speed field blank), variable renders with its numeric
+speed, and missing direction or speed renders as `--`.
+
+Station selection:
+
+| Selection                                                                                                                                                             | Station source                                                                                                                                                                                                                                                |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `central-western`, `eastern`, `southern`, `yau-tsim-mong`, `kowloon-city`, `kwai-tsing`, `tuen-mun`, `yuen-long`, `north`, `tai-po`, `sha-tin`, `sai-kung`, `islands` | Mapped automatic weather station within that district (`src/shared/wind.ts`), verified against the live localized CSVs.                                                                                                                                       |
+| `default`, `wan-chai`, `sham-shui-po`, `wong-tai-sin`, `kwun-tong`, `tsuen-wan`, or a mapped station absent from the current CSV                                      | Fallback to the HKO reference station `Central Pier` / `中環碼頭` / `中环码头`; the popup explicitly shows the station name in the card label so it is never mistaken for a district measurement. If the fallback station is also absent, the card is hidden. |
+
+Cache and failure behaviour:
+
+- Stored separately in `browserApi.storage.local` under `currentWind:{language}`
+  as the whole per-language station snapshot, so district switching reuses the
+  same fresh CSV without another HKO request.
+- Independent 10-minute cache TTL (`WIND_REFRESH_MS`), plus source-issue
+  freshness checks (reject observations older than 30 minutes or more than
+  5 minutes in the future). Cache age never extends source-issue validity.
+- Concurrent requests coalesce per language through `createInFlightTaskRunner`;
+  popup open reuses a fresh cache and the refresh button forces a request.
+- Requests go through `fetchHko` (HTTPS `data.weather.gov.hk`, 10-second timeout,
+  bounded retry for network/429/5xx).
+- A failed, stale or malformed response keeps the last valid snapshot and never
+  writes to `weatherCache` or its slice states, so wind cannot make weather,
+  warnings, badge or imagery stale or delay them.
+
 Refresh paths:
 
-| Trigger                                            | Data requested                                                                                               |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Popup open                                         | Only expired slices; zero HKO requests when every cached slice is fresh                                      |
-| Manual refresh, install, or startup                | Current readings/UV, forecast, warning summary, conditional warning detail, and tropical-cyclone list/tracks |
-| Current weather alarm, default every 15 minutes    | `rhrread` and latest UV CSV                                                                                  |
-| Forecast alarm, fixed every 120 minutes            | `fnd`                                                                                                        |
-| Warning check alarm, default every 5 minutes       | `warnsum`; `warningInfo` only when the active summary identity or timestamps changed                         |
-| Tropical-cyclone freshness check, fixed at 60 mins | Active-cyclone list and one track XML document per active cyclone                                            |
+| Trigger                                            | Data requested                                                                                                                |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Popup open                                         | Only expired slices; zero HKO requests when every cached slice is fresh; expired 10-minute wind CSV only                      |
+| Manual refresh, install, or startup                | Current readings/UV, forecast, warning summary, conditional warning detail, tropical-cyclone list/tracks, and forced wind CSV |
+| Current weather alarm, default every 15 minutes    | `rhrread` and latest UV CSV                                                                                                   |
+| Popup wind freshness check, 10-minute cache TTL    | Latest 10-minute regional mean wind CSV for the active language                                                               |
+| Forecast alarm, fixed every 120 minutes            | `fnd`                                                                                                                         |
+| Warning check alarm, default every 5 minutes       | `warnsum`; `warningInfo` only when the active summary identity or timestamps changed                                          |
+| Tropical-cyclone freshness check, fixed at 60 mins | Active-cyclone list and one track XML document per active cyclone                                                             |
 
 The background service worker is the authoritative weather-cache writer. The
 popup and options page request refreshes through runtime messaging. A popup
@@ -99,6 +154,9 @@ Their TTLs are:
 | Forecast          | 120 minutes                                         |
 | Warnings          | User setting, clamped to 5-60 minutes; default 5    |
 | Tropical cyclones | 60 minutes                                          |
+
+The current wind reading is not a `weatherCache` slice: its snapshot has the
+independent 10-minute TTL described above.
 
 Legacy caches without slice metadata remain displayable but every slice is
 treated as expired once. Slice commits re-read the latest cache and merge only

@@ -40,6 +40,14 @@ import {
   shouldNotifyRainNowcast
 } from "./rain-nowcast";
 import {
+  parseWindCsv,
+  selectCurrentWind,
+  windSnapshotIsFresh,
+  WIND_URLS,
+  type CurrentWind,
+  type WindSnapshot
+} from "./wind";
+import {
   cacheSliceIsFresh,
   createEmptyWeatherData,
   updateWeatherCache,
@@ -435,6 +443,48 @@ export async function refreshHourlyForecast(
     } catch {
       // This optional source must never hide the seven-day forecast.
       return null;
+    }
+  });
+}
+
+const runCurrentWindTask = createInFlightTaskRunner<CurrentWind | null>();
+
+/**
+ * Independent 10-minute regional wind observation. It never writes to weatherCache,
+ * so a slow or failed CSV cannot make weather, warnings or imagery stale.
+ */
+export async function refreshCurrentWind(
+  settings: Settings | null = null,
+  { force = false } = {}
+): Promise<CurrentWind | null> {
+  const activeSettings = settings ?? (await getSettings());
+  const language = activeSettings.language;
+  const key = `currentWind:${language}`;
+  return runCurrentWindTask(language, async () => {
+    const now = Date.now();
+    try {
+      const stored = await browserApi.storage.local.get<WindSnapshot>(key);
+      const cached = stored[key];
+      if (!force && windSnapshotIsFresh(cached, now)) {
+        return selectCurrentWind(cached, activeSettings.location, language);
+      }
+      const csv = await fetchHko(WIND_URLS[language], {
+        readResponse: (response) => response.text()
+      });
+      const parsed = parseWindCsv(csv, language, Date.now());
+      // Keep the last valid snapshot on a stale or malformed response.
+      if (!parsed || (cached && cached.observedAt > parsed.observedAt)) {
+        return selectCurrentWind(cached, activeSettings.location, language);
+      }
+      await browserApi.storage.local.set({ [key]: parsed });
+      return selectCurrentWind(parsed, activeSettings.location, language);
+    } catch {
+      try {
+        const stored = await browserApi.storage.local.get<WindSnapshot>(key);
+        return selectCurrentWind(stored[key], activeSettings.location, language);
+      } catch {
+        return null;
+      }
     }
   });
 }

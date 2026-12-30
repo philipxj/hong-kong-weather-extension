@@ -43,6 +43,7 @@ import { sidePanelFullTitle, sidePanelTabTitle } from "./imagery-tabs";
 import { compactRadarRangeLabel } from "./radar-range-label";
 import { currentTemperatureLabel, rainNowcastView } from "./location-reading";
 import { DEFAULT_LOCATION_ID, selectLocationTemperature } from "../shared/hk-locations";
+import type { CurrentWind } from "../shared/wind";
 
 // Hourly forecast rendering and localized controls share the popup rendering owner.
 const HOURLY_VISIBLE_HOURS = 7;
@@ -524,6 +525,7 @@ interface PopupState {
   data: WeatherData | null;
   settings: Settings | null;
   updating: boolean;
+  wind: CurrentWind | null;
 }
 
 interface ImageryItem {
@@ -545,7 +547,8 @@ interface ImageryRangeImages {
 const state: PopupState = {
   data: null,
   settings: null,
-  updating: false
+  updating: false,
+  wind: null
 };
 const runImageryLoad = createInFlightTaskRunner<void>();
 
@@ -616,6 +619,8 @@ const COPY: Record<
     updateFailed: string;
     updating: string;
     uvIndex: string;
+    wind: string;
+    windStationLabel: string;
     warning: string;
   }
 > = {
@@ -653,6 +658,8 @@ const COPY: Record<
     updateFailed: "更新失敗，正顯示快取資料。",
     updating: "更新中...",
     uvIndex: "紫外線指數",
+    wind: "風向／風速",
+    windStationLabel: "風（{station}）",
     warning: "警告"
   },
   sc: {
@@ -689,6 +696,8 @@ const COPY: Record<
     updateFailed: "更新失败，正显示快取资料。",
     updating: "更新中...",
     uvIndex: "紫外线指数",
+    wind: "风向／风速",
+    windStationLabel: "风（{station}）",
     warning: "警告"
   },
   en: {
@@ -726,6 +735,8 @@ const COPY: Record<
     updateFailed: "Update failed. Showing cached data.",
     updating: "Updating...",
     uvIndex: "UV Index",
+    wind: "Wind",
+    windStationLabel: "Wind ({station})",
     warning: "Warning"
   }
 };
@@ -752,6 +763,11 @@ const els = {
   rainDistrictPromptDismiss: query<HTMLButtonElement>("#rain-district-prompt-dismiss"),
   labelHumidity: query<HTMLElement>("#label-humidity"),
   labelUv: query<HTMLElement>("#label-uv"),
+  windReading: query<HTMLElement>("#wind-reading"),
+  labelWind: query<HTMLElement>("#label-wind"),
+  topWindDirection: query<HTMLElement>("#top-wind-direction"),
+  topWindSpeed: query<HTMLElement>("#top-wind-speed"),
+  topWindUnit: query<HTMLElement>("#top-wind-unit"),
   warningCount: query<HTMLElement>("#warning-count"),
   warningSignalRow: query<HTMLElement>("#warning-signal-row"),
   forecastList: query<HTMLElement>("#forecast-list"),
@@ -954,7 +970,10 @@ async function load({ force = false }: { force?: boolean } = {}): Promise<void> 
     }
   } finally {
     setUpdating(false);
-    if (state.data) void loadHourlyForecast(force);
+    if (state.data) {
+      void loadHourlyForecast(force);
+      void loadCurrentWind(force);
+    }
   }
   render();
   if (hasChosenDistrict()) void loadRainNowcast(force);
@@ -986,6 +1005,27 @@ async function loadHourlyForecast(force: boolean): Promise<void> {
   )
     return;
   hourlyStrip.set(forecast, station, settings.language);
+}
+
+/** Independent 10-minute HKO regional wind reading; failure never blocks the Overview. */
+async function loadCurrentWind(force: boolean): Promise<void> {
+  const settings = state.settings;
+  if (!settings) return;
+  try {
+    const response = await browserApi.runtime.sendMessage<{
+      ok: boolean;
+      wind?: CurrentWind | null;
+    }>({
+      type: "refreshCurrentWind",
+      force
+    });
+    if (!response?.ok) return;
+    if (state.settings?.language !== settings.language) return;
+    state.wind = response.wind ?? null;
+    renderWind();
+  } catch {
+    // Keep the last displayed wind reading, if any.
+  }
 }
 
 /** The nowcast is a separate, slower download, so it fills in after the rest of the popup. */
@@ -1062,6 +1102,7 @@ function render(): void {
   els.topHumidity.textContent = formatUnit(data.current.humidity, "%");
   els.topUvValue.textContent = String(data.current.uvIndex ?? "--");
   els.topUvDesc.textContent = data.current.uvDesc ? `(${data.current.uvDesc})` : "";
+  renderWind();
   els.topSummary.textContent = caption || data.current.forecast || localized.fallbackWeather;
 
   renderRainNowcastFor(data);
@@ -1072,6 +1113,25 @@ function render(): void {
   renderForecast(data.forecast);
   selectSidePanel(defaultSidePanelType());
   void runImageryLoad("popup-imagery", loadImagery);
+}
+
+function renderWind(): void {
+  const wind = state.wind;
+  const language = state.settings?.language ?? activeLanguage();
+  if (!wind || wind.language !== language) {
+    els.windReading.hidden = true;
+    return;
+  }
+  const localized = copy(language);
+  els.labelWind.textContent = wind.fallback
+    ? localized.windStationLabel.replace("{station}", wind.station)
+    : localized.wind;
+  els.windReading.title = `${wind.station} · ${wind.observedAt}`;
+  els.topWindDirection.textContent = wind.directionText;
+  const hasSpeed = typeof wind.speedKmh === "number" && Number.isFinite(wind.speedKmh);
+  els.topWindSpeed.textContent = hasSpeed ? String(Math.round(wind.speedKmh!)) : "--";
+  els.topWindUnit.hidden = !hasSpeed;
+  els.windReading.hidden = false;
 }
 
 function renderRainNowcast(text: string | null): void {
