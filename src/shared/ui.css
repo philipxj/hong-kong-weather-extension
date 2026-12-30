@@ -2153,20 +2153,21 @@ html[lang="en"] .legacy-forecast-date {
   grid-column: 1;
   display: flex;
   min-width: 0;
+  /* Stop before the centered Hong Kong time even when a long scope note is shown. */
+  max-width: 320px;
   gap: 7px;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.legacy-meta-status > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .legacy-meta-status .updating {
   flex: 0 0 auto;
-}
-
-.reading-scope-note {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .hong-kong-time {

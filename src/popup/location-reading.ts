@@ -18,38 +18,49 @@ const TEMPERATURE_LABELS: Record<Language, { current: string; district: string }
 const SCOPE_COPY: Record<
   Language,
   {
-    note: (district: string) => string;
+    note: (station: string) => string;
+    fallbackNote: (station: string) => string;
     temperatureTitle: (district: string, station: string) => string;
+    fallbackTemperatureTitle: (district: string, station: string) => string;
     defaultTemperatureTitle: string;
-    humidityTitle: (district: string) => string;
-    uvTitle: (district: string) => string;
+    humidityTitle: (station: string) => string;
+    uvTitle: (station: string) => string;
     territoryTitle: string;
   }
 > = {
   tc: {
-    note: (district) => `${district}站氣溫 · 濕度／紫外線為全港讀數`,
+    note: (station) => `${station}站氣溫 · 濕度／紫外線為全港讀數`,
+    fallbackNote: () => `氣溫為天文台總部後備讀數 · 濕度／紫外線為全港讀數`,
     temperatureTitle: (district, station) => `${district} 氣溫（${station} 氣象站讀數）`,
+    fallbackTemperatureTitle: (district, station) =>
+      `${district} 氣溫（${station} 氣象站暫無讀數，顯示香港天文台總部氣溫）`,
     defaultTemperatureTitle: "香港天文台總部氣溫",
-    humidityTitle: (district) => `相對濕度為全港讀數，並非${district}站讀數`,
-    uvTitle: (district) => `紫外線指數為全港讀數，並非${district}站讀數`,
+    humidityTitle: (station) => `相對濕度為全港讀數，並非${station}站讀數`,
+    uvTitle: (station) => `紫外線指數為全港讀數，並非${station}站讀數`,
     territoryTitle: "全港讀數"
   },
   sc: {
-    note: (district) => `${district}站气温 · 湿度／紫外线为全港读数`,
+    note: (station) => `${station}站气温 · 湿度／紫外线为全港读数`,
+    fallbackNote: () => `气温为天文台总部后备读数 · 湿度／紫外线为全港读数`,
     temperatureTitle: (district, station) => `${district} 气温（${station} 气象站读数）`,
+    fallbackTemperatureTitle: (district, station) =>
+      `${district} 气温（${station} 气象站暂无读数，显示香港天文台总部气温）`,
     defaultTemperatureTitle: "香港天文台总部气温",
-    humidityTitle: (district) => `相对湿度为全港读数，并非${district}站读数`,
-    uvTitle: (district) => `紫外线指数为全港读数，并非${district}站读数`,
+    humidityTitle: (station) => `相对湿度为全港读数，并非${station}站读数`,
+    uvTitle: (station) => `紫外线指数为全港读数，并非${station}站读数`,
     territoryTitle: "全港读数"
   },
   en: {
-    note: (district) => `Temp: ${district} station · Humidity/UV: territory-wide`,
+    note: (station) => `Temp: ${station} station · Humidity/UV: territory-wide`,
+    fallbackNote: () => `Temp: HKO HQ fallback · Humidity/UV: territory-wide`,
     temperatureTitle: (district, station) =>
       `${district} temperature (${station} station reading)`,
+    fallbackTemperatureTitle: (district, station) =>
+      `${district} temperature (${station} station unavailable, showing HKO HQ temperature)`,
     defaultTemperatureTitle: "Hong Kong Observatory temperature",
-    humidityTitle: (district) =>
-      `Relative humidity is territory-wide, not from ${district} station`,
-    uvTitle: (district) => `UV index is territory-wide, not from ${district} station`,
+    humidityTitle: (station) =>
+      `Relative humidity is territory-wide, not from ${station} station`,
+    uvTitle: (station) => `UV index is territory-wide, not from ${station} station`,
     territoryTitle: "Territory-wide reading"
   }
 };
@@ -62,8 +73,15 @@ export interface ReadingScope {
   uvTitle: string;
 }
 
-/** Makes clear which reading belongs to the chosen station and which stay territory-wide. */
-export function readingScope(locationId: LocationId, language: Language): ReadingScope {
+/**
+ * Makes clear which station supplied the temperature and which readings stay territory-wide.
+ * `hasStationReading` false describes the HKO HQ fallback used when a station has no reading.
+ */
+export function readingScope(
+  locationId: LocationId,
+  language: Language,
+  hasStationReading = true
+): ReadingScope {
   const copy = SCOPE_COPY[language];
   const location = locationId === DEFAULT_LOCATION_ID ? null : findLocation(locationId);
   if (!location) {
@@ -77,10 +95,12 @@ export function readingScope(locationId: LocationId, language: Language): Readin
   const district = location.name[language];
   const station = location.temperatureStation[language];
   return {
-    note: copy.note(district),
-    temperatureTitle: copy.temperatureTitle(district, station),
-    humidityTitle: copy.humidityTitle(district),
-    uvTitle: copy.uvTitle(district)
+    note: hasStationReading ? copy.note(station) : copy.fallbackNote(station),
+    temperatureTitle: hasStationReading
+      ? copy.temperatureTitle(district, station)
+      : copy.fallbackTemperatureTitle(district, station),
+    humidityTitle: copy.humidityTitle(station),
+    uvTitle: copy.uvTitle(station)
   };
 }
 

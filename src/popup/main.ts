@@ -944,7 +944,7 @@ await load();
 
 async function load({ force = false }: { force?: boolean } = {}): Promise<void> {
   const generation = ++loadGeneration;
-  districtGeneration = generation;
+  districtGeneration = ++districtGeneration;
   const settings = await getSettings();
   if (generation !== loadGeneration) return;
   state.settings = settings;
@@ -990,8 +990,9 @@ async function load({ force = false }: { force?: boolean } = {}): Promise<void> 
 
 /** Applies a district change from the Overview label or the regional tab (#83). */
 async function onDistrictApplied(settings: Settings): Promise<void> {
-  const generation = ++loadGeneration;
-  districtGeneration = generation;
+  // Weather slices are location-independent, so an in-flight load() can still finish and
+  // clear its own updating state; only district-scoped nowcast/hourly responses are invalidated.
+  districtGeneration = ++districtGeneration;
   state.settings = settings;
   // The single cache document still holds the previous district's nowcast; hide it until
   // the authoritative background refresh returns one for the new selection.
@@ -1933,11 +1934,7 @@ function applyLanguage(language: Language): void {
     language === "en" ? "en" : language === "sc" ? "zh-Hans" : "zh-Hant";
   const location = state.settings?.location ?? DEFAULT_LOCATION_ID;
   districtSelector.render(language, location);
-  const scope = readingScope(location, language);
-  els.readingScopeNote.textContent = scope.note ?? "";
-  els.labelCurrentTemp.parentElement?.setAttribute("title", scope.temperatureTitle);
-  els.labelHumidity.parentElement?.setAttribute("title", scope.humidityTitle);
-  els.labelUv.parentElement?.setAttribute("title", scope.uvTitle);
+  renderReadingScope(language);
   els.labelHumidity.textContent = localized.humidity;
   els.labelUv.textContent = localized.uvIndex;
   els.specialWeatherTitle.textContent = localized.specialWeather;
@@ -1959,6 +1956,18 @@ function applyLanguage(language: Language): void {
   query<HTMLButtonElement>("#settings").title = localized.settings;
   query<HTMLButtonElement>("#settings").setAttribute("aria-label", localized.settings);
   renderSidePanelTabLabels(language);
+}
+
+function renderReadingScope(language: Language): void {
+  const location = state.settings?.location ?? DEFAULT_LOCATION_ID;
+  const hasStationReading = state.data
+    ? selectLocationTemperature(state.data.current, location, language).locationName !== null
+    : true;
+  const scope = readingScope(location, language, hasStationReading);
+  els.readingScopeNote.textContent = scope.note ?? "";
+  els.labelCurrentTemp.parentElement?.setAttribute("title", scope.temperatureTitle);
+  els.labelHumidity.parentElement?.setAttribute("title", scope.humidityTitle);
+  els.labelUv.parentElement?.setAttribute("title", scope.uvTitle);
 }
 
 function activeLanguage(): Language {

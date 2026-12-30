@@ -42,6 +42,10 @@ interface InitOptions {
   warningRain?: boolean;
   /** Delay in ms applied to refreshRainNowcast for a specific district. */
   delayedRainFor?: Record<string, number>;
+  /** Delay in ms applied to refreshWeather on every request. */
+  weatherDelayMs?: number;
+  /** Station names omitted from the rhrread temperature array. */
+  omitStations?: string[];
 }
 
 async function openPopup(page: Page, options: InitOptions): Promise<void> {
@@ -62,6 +66,8 @@ async function openPopup(page: Page, options: InitOptions): Promise<void> {
       weatherFails,
       warningRain,
       delayedRainFor,
+      weatherDelayMs,
+      omitStations,
       locations
     }) => {
       const ends = ["202612121618", "202612121648", "202612121718", "202612121748"];
@@ -111,10 +117,12 @@ async function openPopup(page: Page, options: InitOptions): Promise<void> {
           language: string;
         };
       const temperatures = locations.flatMap((item, index) =>
-        (["tc", "sc", "en"] as const).map((lang) => ({
-          place: item.temperatureStation[lang],
-          value: 20 + index
-        }))
+        (["tc", "sc", "en"] as const)
+          .map((lang) => ({
+            place: item.temperatureStation[lang],
+            value: 20 + index
+          }))
+          .filter((reading) => !omitStations?.includes(reading.place))
       );
       const buildWeather = (settings: { location: string; language: string }) => {
         const rain = rainByLocation[settings.location] ?? [0, 0, 0, 0];
@@ -224,7 +232,13 @@ async function openPopup(page: Page, options: InitOptions): Promise<void> {
               }
               if (message.type === "refreshWeather") {
                 if (weatherFails) return Promise.resolve({ ok: false });
-                return Promise.resolve({ ok: true, data: buildWeather(settings) });
+                if (!weatherDelayMs) return Promise.resolve({ ok: true, data: buildWeather(settings) });
+                return new Promise((resolve) => {
+                  setTimeout(
+                    () => resolve({ ok: true, data: buildWeather(readSettings()) }),
+                    weatherDelayMs
+                  );
+                });
               }
               if (message.type === "refreshHourlyForecast") {
                 return Promise.resolve({ ok: true, hourly: null });
@@ -245,7 +259,7 @@ async function openPopup(page: Page, options: InitOptions): Promise<void> {
         }
       });
     },
-    { location, language, nowcastMode, weatherFails: options.weatherFails, warningRain: options.warningRain, delayedRainFor: options.delayedRainFor, locations: HONG_KONG_LOCATIONS } as const
+    { location, language, nowcastMode, weatherFails: options.weatherFails, warningRain: options.warningRain, delayedRainFor: options.delayedRainFor, weatherDelayMs: options.weatherDelayMs, omitStations: options.omitStations, locations: HONG_KONG_LOCATIONS } as const
   );
   await page.setViewportSize({ width: 790, height: 438 });
   await page.goto(`${origin}/popup/index.html`);
@@ -284,6 +298,10 @@ async function layout(page: Page) {
         const status = document.querySelector<HTMLElement>(".legacy-meta-status");
         return status ? status.scrollWidth <= status.clientWidth + 1 : false;
       })(),
+      statusRight: document.querySelector<HTMLElement>(".legacy-meta-status")!
+        .getBoundingClientRect().right,
+      timeLeft: document.querySelector<HTMLElement>(".hong-kong-time")!
+        .getBoundingClientRect().left,
       scrollWidth: document.documentElement.scrollWidth,
       clientWidth: document.documentElement.clientWidth,
       contentScrollHeight: document.querySelector<HTMLElement>(".legacy-content")!.scrollHeight,
@@ -458,6 +476,7 @@ for (const language of ["sc", "en"] as const) {
     const boxes = await layout(page);
     expect(boxes.labelTextFits).toBe(true);
     expect(boxes.scopeNoteFits).toBe(true);
+    expect(boxes.statusRight).toBeLessThanOrEqual(boxes.timeLeft);
     expect(boxes.scrollWidth).toBeLessThanOrEqual(boxes.clientWidth);
     expect(boxes.contentScrollHeight).toBeLessThanOrEqual(boxes.contentClientHeight + 1);
     const optionFits = await options(page).evaluateAll((nodes) =>
@@ -488,6 +507,7 @@ test("preserves baseline Overview geometry when the selector is closed", async (
   expect(after.toolbar).toEqual(before.toolbar);
   expect(after.labelTextFits).toBe(true);
   expect(after.scopeNoteFits).toBe(true);
+  expect(after.statusRight).toBeLessThanOrEqual(after.timeLeft);
   expect(after.scrollWidth).toBeLessThanOrEqual(after.clientWidth);
   expect(after.contentScrollHeight).toBeLessThanOrEqual(after.contentClientHeight + 1);
 });
@@ -523,6 +543,50 @@ test("keeps cached weather and rain when the authoritative weather refresh fails
 
   await toggle(page).click();
   await options(page).filter({ hasText: "沙田" }).click();
+  await expect(page.locator("#top-temp")).toHaveText("35°");
+  await expect(page.locator("#rain-nowcast")).toHaveText("約 1.5 小時後有中雨");
+});
+
+test("labels the HKO HQ fallback when the chosen station has no reading", async ({ page }) => {
+  await openPopup(page, {
+    location: "kwun-tong",
+    language: "tc",
+    omitStations: ["香港公園"]
+  });
+
+  await toggle(page).click();
+  await options(page).filter({ hasText: "中西區" }).click();
+
+  await expect(toggle(page)).toContainText("中西區 氣溫");
+  await expect(page.locator("#top-temp")).toHaveText("22°");
+  await expect(page.locator("#reading-scope-note")).toContainText("天文台總部後備讀數");
+  await expect(page.locator("#reading-scope-note")).not.toContainText("香港公園站氣溫");
+  await expect(page.locator(".legacy-reading:first-child")).toHaveAttribute(
+    "title",
+    /天文台總部/
+  );
+  const boxes = await layout(page);
+  expect(boxes.scopeNoteFits).toBe(true);
+  expect(boxes.statusRight).toBeLessThanOrEqual(boxes.timeLeft);
+});
+
+test("clears updating state when switching district during a weather refresh", async ({ page }) => {
+  await openPopup(page, {
+    location: "kwun-tong",
+    language: "tc",
+    weatherDelayMs: 900
+  });
+
+  await page.locator("#refresh").click();
+  await expect(page.locator("#updating")).toBeVisible();
+
+  await toggle(page).click();
+  await options(page).filter({ hasText: "沙田" }).click();
+
+  await page.clock.runFor(1000);
+  await expect(page.locator("#updating")).toBeHidden();
+  await expect(page.locator("#error")).toBeHidden();
+  await expect(toggle(page)).toContainText("沙田 氣溫");
   await expect(page.locator("#top-temp")).toHaveText("35°");
   await expect(page.locator("#rain-nowcast")).toHaveText("約 1.5 小時後有中雨");
 });
