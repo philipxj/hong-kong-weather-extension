@@ -555,6 +555,8 @@ const state: PopupState = {
   updating: false,
   wind: null
 };
+let activePrimaryPanel: PrimaryPanel = "overview";
+let fatalError = false;
 const runImageryLoad = createInFlightTaskRunner<void>();
 
 const HKO_ROOT = "https://www.hko.gov.hk";
@@ -588,6 +590,15 @@ const IMAGERY: Record<ImageryType, ImageryItem> = {
     fallbackUrl: `${HKO_ROOT}/en/wxinfo/intersat/misc_images/images/icon_radar_lightn_tc.gif`
   }
 };
+type PrimaryPanel = "overview" | "forecast" | "regional";
+const PRIMARY_PANEL_ORDER: readonly PrimaryPanel[] = ["overview", "forecast", "regional"];
+const PRIMARY_PANEL_LABEL_KEYS = ["primaryOverview", "primaryForecast", "primaryRegional"] as const;
+const PRIMARY_PANEL_IDS: Record<PrimaryPanel, string> = {
+  overview: "content",
+  forecast: "panel-forecast",
+  regional: "panel-regional"
+};
+
 const COPY: Record<
   Language,
   {
@@ -607,6 +618,14 @@ const COPY: Record<
     rainDistrictPrompt: string;
     rainDistrictPromptDismiss: string;
     noWeatherTips: string;
+    primaryForecast: string;
+    primaryOverview: string;
+    primaryRegional: string;
+    primaryTabs: string;
+    forecastDetailTitle: string;
+    forecastDetailEmpty: string;
+    regionalDetailTitle: string;
+    regionalDetailEmpty: string;
     imageryTimePrefix: string;
     radarRangeSuffix: string;
     radarSnapshot: string;
@@ -646,6 +665,14 @@ const COPY: Record<
     rainDistrictPrompt: "設定地區以顯示降雨預報 ›",
     rainDistrictPromptDismiss: "不再顯示",
     noWeatherTips: "沒有生效提示",
+    primaryForecast: "天氣預報",
+    primaryOverview: "概覽",
+    primaryRegional: "分區天氣",
+    primaryTabs: "天氣分頁",
+    forecastDetailTitle: "天氣預報",
+    forecastDetailEmpty: "詳細天氣預報即將推出。",
+    regionalDetailTitle: "分區天氣",
+    regionalDetailEmpty: "分區天氣資料即將推出。",
     imageryTimePrefix: "時間",
     radarRangeSuffix: "公里",
     radarSnapshot: "雷達圖",
@@ -684,6 +711,14 @@ const COPY: Record<
     rainDistrictPrompt: "设置地区以显示降雨预报 ›",
     rainDistrictPromptDismiss: "不再显示",
     noWeatherTips: "没有生效提示",
+    primaryForecast: "天气预报",
+    primaryOverview: "概览",
+    primaryRegional: "分区天气",
+    primaryTabs: "天气分页",
+    forecastDetailTitle: "天气预报",
+    forecastDetailEmpty: "详细天气预报即将推出。",
+    regionalDetailTitle: "分区天气",
+    regionalDetailEmpty: "分区天气资料即将推出。",
     imageryTimePrefix: "时间",
     radarRangeSuffix: "公里",
     radarSnapshot: "雷达图",
@@ -723,6 +758,14 @@ const COPY: Record<
     rainDistrictPrompt: "Choose a district to see rain forecasts ›",
     rainDistrictPromptDismiss: "Don't show again",
     noWeatherTips: "No active notice",
+    primaryForecast: "Forecast",
+    primaryOverview: "Overview",
+    primaryRegional: "Regional Weather",
+    primaryTabs: "Popup sections",
+    forecastDetailTitle: "Forecast",
+    forecastDetailEmpty: "Detailed forecast coming soon.",
+    regionalDetailTitle: "Regional Weather",
+    regionalDetailEmpty: "Regional weather coming soon.",
     imageryTimePrefix: "Time",
     radarRangeSuffix: "km",
     radarSnapshot: "Radar snapshot",
@@ -750,6 +793,16 @@ const els = {
   shell: query<HTMLElement>(".popup-shell"),
   loading: query<HTMLElement>("#loading"),
   content: query<HTMLElement>("#content"),
+  primaryTabs: query<HTMLElement>("#primary-tabs"),
+  primaryTabButtons: [
+    query<HTMLButtonElement>("#primary-tab-overview"),
+    query<HTMLButtonElement>("#primary-tab-forecast"),
+    query<HTMLButtonElement>("#primary-tab-regional")
+  ],
+  forecastDetailTitle: query<HTMLElement>("#forecast-detail-title"),
+  forecastDetailEmpty: query<HTMLElement>("#forecast-detail-empty"),
+  regionalDetailTitle: query<HTMLElement>("#regional-detail-title"),
+  regionalDetailEmpty: query<HTMLElement>("#regional-detail-empty"),
   updating: query<HTMLElement>("#updating"),
   error: query<HTMLElement>("#error"),
   cacheNote: query<HTMLElement>("#cache-note"),
@@ -840,6 +893,20 @@ query<HTMLButtonElement>("#hko-page").addEventListener("click", () => {
   void browserApi.tabs.create({ url: hkoPageUrl(activeLanguage(), "index.html") });
 });
 query<HTMLButtonElement>("#settings").addEventListener("click", openOptions);
+els.primaryTabButtons.forEach((tab, index) => {
+  tab.addEventListener("click", () => selectPrimaryPanel(PRIMARY_PANEL_ORDER[index]!));
+});
+els.primaryTabs.addEventListener("keydown", (event) => {
+  const current = PRIMARY_PANEL_ORDER.indexOf(activePrimaryPanel);
+  let next: PrimaryPanel | undefined;
+  if (event.key === "ArrowRight") next = PRIMARY_PANEL_ORDER[(current + 1) % 3];
+  else if (event.key === "ArrowLeft") next = PRIMARY_PANEL_ORDER[(current + 2) % 3];
+  else if (event.key === "Home") next = PRIMARY_PANEL_ORDER[0];
+  else if (event.key === "End") next = PRIMARY_PANEL_ORDER[2];
+  if (!next) return;
+  event.preventDefault();
+  selectPrimaryPanel(next, { focusTab: true });
+});
 els.rainDistrictPromptOpen.addEventListener("click", () => {
   void browserApi.tabs.create({ url: browserApi.runtime.getUrl("options/index.html#location") });
 });
@@ -953,10 +1020,34 @@ els.imageryTabs.forEach((tab) => {
 });
 
 els.loading.textContent = "Loading weather data...";
+syncPrimaryPanels();
 startHongKongTimeClock();
 await loadImageryStepHintPreference();
 await loadRainDistrictPromptPreference();
 await load();
+
+function selectPrimaryPanel(panel: PrimaryPanel, options: { focusTab?: boolean } = {}): void {
+  activePrimaryPanel = panel;
+  syncPrimaryPanels();
+  if (panel === "overview" && !els.content.hidden) fitWeatherTitle();
+  if (options.focusTab) {
+    els.primaryTabButtons[PRIMARY_PANEL_ORDER.indexOf(panel)]?.focus();
+  }
+}
+
+function syncPrimaryPanels(): void {
+  for (const panel of PRIMARY_PANEL_ORDER) {
+    const selected = panel === activePrimaryPanel;
+    const tab = query<HTMLButtonElement>(`#primary-tab-${panel}`);
+    const section = query<HTMLElement>(`#${PRIMARY_PANEL_IDS[panel]}`);
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    section.tabIndex = selected ? 0 : -1;
+    section.hidden = !selected || (panel === "overview" && (fatalError || state.data === null));
+  }
+  els.loading.hidden = activePrimaryPanel !== "overview" || fatalError || state.data !== null;
+  els.error.hidden = activePrimaryPanel !== "overview" || (!fatalError && !state.data?.error);
+}
 
 async function load({ force = false }: { force?: boolean } = {}): Promise<void> {
   const generation = ++loadGeneration;
@@ -1146,10 +1237,11 @@ function render(): void {
   applyLanguage(data.language);
   const localized = copy(data.language);
 
-  els.loading.hidden = true;
-  els.content.hidden = false;
-  els.error.hidden = !data.error;
+  fatalError = false;
+  document.body.classList.remove("has-fatal-error");
   els.error.textContent = data.error ? `${localized.updateFailed} ${data.error.message}` : "";
+  els.error.title = els.error.textContent;
+  syncPrimaryPanels();
   els.cacheNote.textContent = data.stale ? localized.cacheNote : "";
   renderHongKongTime();
   els.lastUpdated.textContent = `${formatUpdateTime(data.fetchedAt)} ${localized.lastUpdated}`;
@@ -1170,7 +1262,7 @@ function render(): void {
 
   renderRainNowcastFor(data);
   renderSpecialWeather(data.current.tips);
-  fitWeatherTitle();
+  if (!els.content.hidden) fitWeatherTitle();
   renderTropicalCyclonePanel(data.tropicalCyclones);
   renderWarningSignals(data.warnings);
   renderForecast(data.forecast);
@@ -1959,10 +2051,11 @@ function renderForecast(forecast: ForecastDay[]): void {
 }
 
 function renderFatalError(error: unknown): void {
-  els.loading.hidden = true;
-  els.content.hidden = true;
-  els.error.hidden = false;
+  fatalError = true;
+  document.body.classList.add("has-fatal-error");
   els.error.textContent = `${copy().unableToLoad} ${errorMessage(error, "")}`;
+  els.error.title = els.error.textContent;
+  syncPrimaryPanels();
 }
 
 function setUpdating(value: boolean): void {
@@ -2000,6 +2093,14 @@ function applyLanguage(language: Language): void {
   const localized = copy(language);
   document.documentElement.lang =
     language === "en" ? "en" : language === "sc" ? "zh-Hans" : "zh-Hant";
+  els.primaryTabs.setAttribute("aria-label", localized.primaryTabs);
+  els.primaryTabButtons.forEach((tab, index) => {
+    tab.textContent = localized[PRIMARY_PANEL_LABEL_KEYS[index]!];
+  });
+  els.forecastDetailTitle.textContent = localized.forecastDetailTitle;
+  els.forecastDetailEmpty.textContent = localized.forecastDetailEmpty;
+  els.regionalDetailTitle.textContent = localized.regionalDetailTitle;
+  els.regionalDetailEmpty.textContent = localized.regionalDetailEmpty;
   const location = state.settings?.location ?? DEFAULT_LOCATION_ID;
   districtSelector.render(language, location);
   renderReadingScope(language);

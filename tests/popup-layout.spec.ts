@@ -317,6 +317,11 @@ test.describe("popup layout", () => {
 
         return {
           current: rect(".legacy-current"),
+          primaryTabs: rect("#primary-tabs"),
+          primaryTabTextsFit: [
+            ...document.querySelectorAll<HTMLElement>("#primary-tabs .primary-tab")
+          ].map((tab) => tab.scrollWidth <= tab.clientWidth + 1),
+          toolbar: rect(".legacy-actions"),
           currentTitle: rect(".current-title-row"),
           currentTemp: rect(".legacy-reading:first-child"),
           readings: rect(".legacy-readings"),
@@ -448,6 +453,10 @@ test.describe("popup layout", () => {
       expect(layout.scrollHeight).toBeLessThanOrEqual(layout.clientHeight);
       expect(layout.contentLeftPadding).toBe(12);
       expect(layout.shellPaddingBottom).toBe("7px");
+      expect(layout.primaryTabTextsFit.every(Boolean)).toBe(true);
+      expect(layout.primaryTabs.bottom).toBeLessThanOrEqual(layout.current.top);
+      expect(layout.primaryTabs.bottom).toBeLessThanOrEqual(layout.side.top);
+      expect(layout.primaryTabs.right).toBeLessThanOrEqual(layout.toolbar.left);
       expect(layout.forecast.left).toBe(layout.current.left);
       expect(layout.meta.left).toBe(layout.current.left);
       expect(layout.forecast.bottom).toBeLessThanOrEqual(layout.shell.bottom - 12);
@@ -1625,6 +1634,11 @@ async function fixtureHtml({
 }: LayoutScenario) {
   const css = await readFile(CSS_PATH, "utf8");
   const language = fixtureLanguage(lang);
+  const primaryTabLabels = {
+    tc: ["概覽", "天氣預報", "分區天氣"],
+    sc: ["概览", "天气预报", "分区天气"],
+    en: ["Overview", "Forecast", "Regional Weather"]
+  }[language];
   const hasTropicalCyclone = tropicalCyclone !== null && tropicalCyclone !== undefined;
   const activePanel = requestedActivePanel ?? "radar";
   const showTropicalCyclonePanel = hasTropicalCyclone && activePanel === "typhoon";
@@ -1655,6 +1669,11 @@ async function fixtureHtml({
       <body class="popup-page">
         <main class="popup-shell legacy-weather" data-weather-scene="${scene}">
           <div class="window-notch" aria-hidden="true"></div>
+          <nav id="primary-tabs" class="primary-tabs" role="tablist" aria-label="天氣分頁">
+            <button id="primary-tab-overview" class="primary-tab" type="button" role="tab" aria-controls="content" aria-selected="true" tabindex="0" data-primary-panel="overview">${primaryTabLabels[0]}</button>
+            <button id="primary-tab-forecast" class="primary-tab" type="button" role="tab" aria-controls="panel-forecast" aria-selected="false" tabindex="-1" data-primary-panel="forecast">${primaryTabLabels[1]}</button>
+            <button id="primary-tab-regional" class="primary-tab" type="button" role="tab" aria-controls="panel-regional" aria-selected="false" tabindex="-1" data-primary-panel="regional">${primaryTabLabels[2]}</button>
+          </nav>
           <div class="legacy-actions"><button class="legacy-icon-button">⚙</button><button class="legacy-icon-button">⟳</button></div>
           <section class="legacy-content" data-weather-scene="${scene}">
             <section class="legacy-current">
@@ -1677,6 +1696,8 @@ async function fixtureHtml({
             </section>
             <div class="legacy-meta"><span class="legacy-meta-status"><span id="reading-scope-note" class="reading-scope-note"></span></span><span class="hong-kong-time">香港時間 18:44</span><span class="timestamp">13:30 更新</span></div>
           </section>
+          <section id="panel-forecast" class="detail-panel" role="tabpanel" aria-labelledby="primary-tab-forecast" tabindex="-1" data-primary-panel="forecast" data-detail-hook="detailed-forecast" hidden><div id="forecast-detail-content" class="detail-panel-body"><h2 id="forecast-detail-title" class="detail-panel-title"></h2><p id="forecast-detail-empty" class="detail-panel-empty"></p></div></section>
+          <section id="panel-regional" class="detail-panel" role="tabpanel" aria-labelledby="primary-tab-regional" tabindex="-1" data-primary-panel="regional" data-detail-hook="regional-weather" hidden><div id="regional-detail-content" class="detail-panel-body"><h2 id="regional-detail-title" class="detail-panel-title"></h2><p id="regional-detail-empty" class="detail-panel-empty"></p></div></section>
           <div id="district-selector-menu" class="district-selector-menu" hidden>
             <div id="district-selector-heading" class="district-selector-heading">選擇地區</div>
             <div id="district-selector-options" class="district-selector-options" role="listbox" aria-label="選擇地區"></div>

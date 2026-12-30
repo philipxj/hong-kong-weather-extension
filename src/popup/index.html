@@ -10,6 +10,45 @@
     <main class="popup-shell legacy-weather">
       <div class="window-notch" aria-hidden="true"></div>
 
+      <nav id="primary-tabs" class="primary-tabs" role="tablist" aria-label="天氣分頁">
+        <button
+          id="primary-tab-overview"
+          class="primary-tab"
+          type="button"
+          role="tab"
+          aria-controls="content"
+          aria-selected="true"
+          tabindex="0"
+          data-primary-panel="overview"
+        >
+          概覽
+        </button>
+        <button
+          id="primary-tab-forecast"
+          class="primary-tab"
+          type="button"
+          role="tab"
+          aria-controls="panel-forecast"
+          aria-selected="false"
+          tabindex="-1"
+          data-primary-panel="forecast"
+        >
+          天氣預報
+        </button>
+        <button
+          id="primary-tab-regional"
+          class="primary-tab"
+          type="button"
+          role="tab"
+          aria-controls="panel-regional"
+          aria-selected="false"
+          tabindex="-1"
+          data-primary-panel="regional"
+        >
+          分區天氣
+        </button>
+      </nav>
+
       <div class="legacy-actions">
         <button
           id="hko-page"
@@ -42,7 +81,15 @@
         不能直接用 file:// 開啟 popup；請用開發伺服器或載入擴充功能。
       </div>
 
-      <section id="content" class="legacy-content" hidden>
+      <section
+        id="content"
+        class="legacy-content"
+        role="tabpanel"
+        aria-labelledby="primary-tab-overview"
+        tabindex="0"
+        data-primary-panel="overview"
+        hidden
+      >
         <section class="legacy-current" aria-label="Current weather">
           <div class="current-title-row">
             <span class="weather-icon-frame">
@@ -295,6 +342,36 @@
           </span>
           <span id="hong-kong-time" class="hong-kong-time">香港時間 --:--</span>
           <span id="last-updated" class="timestamp">Last updated: --</span>
+        </div>
+      </section>
+      <section
+        id="panel-forecast"
+        class="detail-panel"
+        role="tabpanel"
+        aria-labelledby="primary-tab-forecast"
+        tabindex="-1"
+        data-primary-panel="forecast"
+        data-detail-hook="detailed-forecast"
+        hidden
+      >
+        <div id="forecast-detail-content" class="detail-panel-body">
+          <h2 id="forecast-detail-title" class="detail-panel-title"></h2>
+          <p id="forecast-detail-empty" class="detail-panel-empty"></p>
+        </div>
+      </section>
+      <section
+        id="panel-regional"
+        class="detail-panel"
+        role="tabpanel"
+        aria-labelledby="primary-tab-regional"
+        tabindex="-1"
+        data-primary-panel="regional"
+        data-detail-hook="regional-weather"
+        hidden
+      >
+        <div id="regional-detail-content" class="detail-panel-body">
+          <h2 id="regional-detail-title" class="detail-panel-title"></h2>
+          <p id="regional-detail-empty" class="detail-panel-empty"></p>
         </div>
       </section>
       <div id="district-selector-menu" class="district-selector-menu" hidden>
