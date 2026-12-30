@@ -41,12 +41,12 @@ Shared query parameters:
 
 Current extension usage:
 
-| `dataType`    | Purpose in this extension                                                                                    | Normalized in                   |
-| ------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------- |
-| `rhrread`     | Current weather readings, HKO weather icon code, fallback UV index, rainfall, tips, and local forecast text. | `src/shared/weather-service.ts` |
-| `fnd`         | 9-day weather forecast row.                                                                                  | `src/shared/weather-service.ts` |
-| `warnsum`     | Active warning summary, badge text, warning priority, and notification diffing.                              | `src/shared/weather-service.ts` |
-| `warningInfo` | Detailed warning content, issue/update/expire times, and subtype fallback.                                   | `src/shared/weather-service.ts` |
+| `dataType`    | Purpose in this extension                                                                                                                   | Normalized in                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `rhrread`     | Current weather readings, station temperatures, HKO weather icon code, fallback UV index, district rainfall, tips, and local forecast text. | `src/shared/weather-service.ts` |
+| `fnd`         | 9-day weather forecast row.                                                                                                                 | `src/shared/weather-service.ts` |
+| `warnsum`     | Active warning summary, badge text, warning priority, and notification diffing.                                                             | `src/shared/weather-service.ts` |
+| `warningInfo` | Detailed warning content, issue/update/expire times, and subtype fallback.                                                                  | `src/shared/weather-service.ts` |
 
 Example requests:
 
@@ -131,15 +131,16 @@ Cache and failure behaviour:
 
 Refresh paths:
 
-| Trigger                                            | Data requested                                                                                                                |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Popup open                                         | Only expired slices; zero HKO requests when every cached slice is fresh; expired 10-minute wind CSV only                      |
-| Manual refresh, install, or startup                | Current readings/UV, forecast, warning summary, conditional warning detail, tropical-cyclone list/tracks, and forced wind CSV |
-| Current weather alarm, default every 15 minutes    | `rhrread` and latest UV CSV                                                                                                   |
-| Popup wind freshness check, 10-minute cache TTL    | Latest 10-minute regional mean wind CSV for the active language                                                               |
-| Forecast alarm, fixed every 120 minutes            | `fnd`                                                                                                                         |
-| Warning check alarm, default every 5 minutes       | `warnsum`; `warningInfo` only when the active summary identity or timestamps changed                                          |
-| Tropical-cyclone freshness check, fixed at 60 mins | Active-cyclone list and one track XML document per active cyclone                                                             |
+| Trigger                                                    | Data requested                                                                                                                     |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Popup open                                                 | Only expired slices; zero HKO requests when every cached slice is fresh; expired 10-minute wind CSV only                            |
+| Manual refresh, install, or startup                        | Current readings/UV, forecast, warning summary, conditional warning detail, tropical-cyclone list/tracks, and forced wind CSV       |
+| Current weather alarm, default every 15 minutes            | `rhrread` and latest UV CSV                                                                                                         |
+| Popup wind freshness check, 10-minute cache TTL            | Latest 10-minute regional mean wind CSV for the active language                                                                     |
+| Forecast alarm, fixed every 120 minutes                    | `fnd`                                                                                                                               |
+| Warning check alarm, default every 5 minutes               | `warnsum`; `warningInfo` only when the active summary identity or timestamps changed                                                |
+| Tropical-cyclone freshness check, fixed at 60 mins         | Active-cyclone list and one track XML document per active cyclone                                                                   |
+| Regional Weather tab opened or manual refresh while active | Regional-only `rhrread` station temperatures, past-hour station rainfall, and AWS relative humidity (see below)                    |
 
 The background service worker is the authoritative weather-cache writer. The
 popup and options page request refreshes through runtime messaging. A popup
@@ -180,6 +181,63 @@ Implementation notes:
 - Response validation is kept in `src/shared/hko-schemas.ts`.
 - Normalized extension-facing types are kept in `src/shared/types.ts`.
 - HKO may omit fields when values are null or unavailable, so schemas should remain tolerant of missing optional fields.
+
+## Regional Weather Dashboard (on-demand datasets)
+
+The 分區天氣 panel reuses the official `rhrread.temperature.data` station array
+(zero additional requests on Overview startup) and loads two regional-only
+datasets on demand when the regional tab is selected or while it is active on
+manual refresh. Every request goes through `src/shared/hko-request.ts` and is
+parsed in `src/shared/weather-service.ts`, with station catalog, row assembly,
+caching and staleness in `src/shared/regional-weather.ts`.
+
+| Dataset                                          | URL                                                                                            | Purpose and observation interval                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Current station temperatures (`rhrread`)         | `https://data.weather.gov.hk/weatherAPI/opendata/weather.php?dataType=rhrread&lang=tc\|sc\|en` | 27 station temperatures in °C with `temperature.recordTime`; also supplies district rainfall aggregates with `rainfall.startTime`/`endTime`, kept separate from station rows.                                                                                                                                                                                        |
+| Past-hour rainfall at automatic weather stations | `https://data.weather.gov.hk/weatherAPI/opendata/hourlyRainfall.php?lang=tc\|sc\|en`           | Station rainfall in mm during the 1-hour period ending at `obsTime` (documented in the HKO Open Data API documentation, section 5). `value: "M"` or any non-numeric value is missing, never zero. Provisional data with limited validation.                                                                                                                          |
+| Latest AWS relative humidity (HKO website)       | `https://www.hko.gov.hk/wxinfo/awsgis/latestReadings_AWS1_v2.txt`                              | CSV-like plain text headed `Latest readings recorded at HH:mm Hong Kong Time D Month YYYY`, with `STN` station codes and `RH` percentages. Station codes match the 27 `rhrread` stations via HKO's own station register (`https://www.hko.gov.hk/en/wxinfo/awsgis/files/irwip-station-config-aws.js`, inspected 2026-12-30). Blank RH cells are missing, never zero. |
+
+Station identity rules:
+
+- All three datasets are matched to the **same physical station** by exact
+  localized station name (`rhrread` and `hourlyRainfall.php`) or by the
+  station's HKO AWS code (`latestReadings_AWS1_v2.txt`). District rainfall
+  aggregates from `rhrread.rainfall` are **never** attributed to an individual
+  station row.
+- Unmatched values, maintenance flags (`M`) and blank cells render as `--`,
+  explicitly described as missing rather than zero.
+- Only stations with an entry in `HONG_KONG_LOCATIONS.temperatureStation` are
+  clickable; clicking saves that district through the existing settings and
+  `updateBadge` flow so Overview updates. Other stations are display-only.
+- Regions: Hong Kong Island / Kowloon / New Territories / All, with localized
+  station and district names in `tc`, `sc` and `en`.
+
+Caching and freshness:
+
+- Stored in `browserApi.storage.local` under `regionalWeatherCache`, independent
+  of `weatherCache`, with separate `fetchedAt`, `sourceTime`, `stale` and `error`
+  state per dataset.
+- TTLs: station temperatures and hourly station rainfall 10 minutes, AWS
+  readings 5 minutes; source observation timestamps older than 3 hours or more
+  than 5 minutes in the future are rejected as stale.
+- Concurrent requests for the same dataset and language coalesce; a failed
+  dataset preserves its last successful data and shows a localized partial/stale
+  notice instead of replacing values with zero.
+- No new host permissions are required: both `https://data.weather.gov.hk/*`
+  and `https://www.hko.gov.hk/*` are already declared in the Chromium and
+  Firefox manifests. The request validator independently restricts hosts to
+  these HKO origins.
+
+Attribution and conditions:
+
+- The panel credits Hong Kong Observatory and © HKSAR Government, and links to
+  HKO's [IP notice](https://www.hko.gov.hk/en/readme/readme.htm) and
+  [non-commercial conditions](https://www.hko.gov.hk/en/appweb/applink.htm).
+- `hourlyRainfall.php` is documented open data; `latestReadings_AWS1_v2.txt` is
+  an unversioned HKO website resource (like the OCF feed above), so its path,
+  columns and coverage may change without notice. It is HKO website material,
+  not a DATA.GOV.HK open dataset; non-commercial use only, with attribution,
+  accurate reproduction and disclaimer obligations.
 
 ## HKO Imagery and Pages
 
@@ -242,27 +300,27 @@ a documented Open Data API; the path, format, station coverage and values
 may change without notice. All 19 selected station IDs were independently
 queried; the existing district temperature-station mappings are retained:
 
-| Location | OCF station |
-| --- | --- |
-| Default | HKO (Hong Kong Observatory) |
-| Central & Western | HKP |
-| Wan Chai | HPV |
-| Eastern | SKW |
-| Southern | HKS |
-| Yau Tsim Mong | KP |
-| Sham Shui Po | SSP |
-| Kowloon City | KLT |
-| Wong Tai Sin | WTS |
-| Kwun Tong | KTG |
-| Kwai Tsing | TY1 |
-| Tsuen Wan | TW |
-| Tuen Mun | TUN |
-| Yuen Long | YLP |
-| North | TKL |
-| Tai Po | TPO |
-| Sha Tin | SHA |
-| Sai Kung | JKB |
-| Islands | HKA |
+| Location          | OCF station                 |
+| ----------------- | --------------------------- |
+| Default           | HKO (Hong Kong Observatory) |
+| Central & Western | HKP                         |
+| Wan Chai          | HPV                         |
+| Eastern           | SKW                         |
+| Southern          | HKS                         |
+| Yau Tsim Mong     | KP                          |
+| Sham Shui Po      | SSP                         |
+| Kowloon City      | KLT                         |
+| Wong Tai Sin      | WTS                         |
+| Kwun Tong         | KTG                         |
+| Kwai Tsing        | TY1                         |
+| Tsuen Wan         | TW                          |
+| Tuen Mun          | TUN                         |
+| Yuen Long         | YLP                         |
+| North             | TKL                         |
+| Tai Po            | TPO                         |
+| Sha Tin           | SHA                         |
+| Sai Kung          | JKB                         |
+| Islands           | HKA                         |
 
 Observed fields: matching `StationCode`, `Latitude`, `Longitude`,
 `LastModified` (HKT YYYYMMDDHHmmss), `ModelTime`, and

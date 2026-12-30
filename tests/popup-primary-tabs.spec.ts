@@ -35,9 +35,9 @@ const TAB_LABELS: Record<Language, [string, string, string]> = {
 };
 
 const EMPTY_HINTS: Record<Language, { forecast: string; regional: string }> = {
-  tc: { forecast: "詳細天氣預報", regional: "分區天氣" },
-  sc: { forecast: "详细天气预报", regional: "分区天气" },
-  en: { forecast: "Detailed forecast", regional: "Regional weather" }
+  tc: { forecast: "詳細天氣預報", regional: "沒有符合的地區天氣資料" },
+  sc: { forecast: "详细天气预报", regional: "没有符合条件的地区天气资料" },
+  en: { forecast: "Detailed forecast", regional: "No regional weather data available" }
 };
 
 interface FixtureOptions {
@@ -202,6 +202,24 @@ async function openPopup(page: Page, options: FixtureOptions = {}): Promise<void
               (window as unknown as { sentMessages: string[] }).sentMessages.push(message.type);
               if (message.type === "refreshHourlyForecast") {
                 return Promise.resolve({ ok: true, hourly: null });
+              }
+              if (message.type === "refreshRegionalWeather") {
+                const emptySlot = {
+                  data: null,
+                  sourceTime: null,
+                  fetchedAt: null,
+                  stale: true,
+                  error: null
+                };
+                return Promise.resolve({
+                  ok: true,
+                  regional: {
+                    language: lang,
+                    stations: emptySlot,
+                    rainfall: emptySlot,
+                    humidity: emptySlot
+                  }
+                });
               }
               if (message.type === "refreshRainNowcast") {
                 return Promise.resolve({
@@ -368,7 +386,8 @@ test.describe("minimal three-tab popup navigation", () => {
     await expect(regional).toHaveAttribute("aria-selected", "true");
     await expect(page.locator("#panel-regional")).toBeVisible();
     await expect(page.locator("#panel-forecast")).toBeHidden();
-    await expect(page.locator("#panel-regional")).toContainText(EMPTY_HINTS.en.regional);
+    await expect(page.locator("#regional-detail-title")).toHaveText("Regional Weather");
+    await expect(page.locator("#regional-detail-empty")).toHaveText(EMPTY_HINTS.en.regional);
 
     await regional.focus();
     await page.keyboard.press("ArrowRight");
@@ -393,7 +412,7 @@ test.describe("minimal three-tab popup navigation", () => {
     await expect(page.locator("#content")).toBeVisible();
   });
 
-  test("provides stable panel hooks and localized empty states for upcoming detail issues", async ({
+  test("provides stable panel hooks and localized empty states for detail issues", async ({
     page
   }) => {
     await openPopup(page, { language: "sc" });
@@ -420,8 +439,9 @@ test.describe("minimal three-tab popup navigation", () => {
       const toolbar = document
         .querySelector<HTMLElement>(".legacy-actions")!
         .getBoundingClientRect();
+      const scroller = document.querySelector<HTMLElement>("#regional-scroll")!;
       return {
-        overflowY: getComputedStyle(panel).overflowY,
+        overflowY: getComputedStyle(scroller).overflowY,
         scrollHeight: panel.scrollHeight,
         clientHeight: panel.clientHeight,
         right: box.right,
@@ -433,9 +453,7 @@ test.describe("minimal three-tab popup navigation", () => {
     expect(detailScroll.right).toBeLessThanOrEqual(detailScroll.toolbarLeft);
   });
 
-  test("does not fetch additional detail datasets on Overview open or tab switch", async ({
-    page
-  }) => {
+  test("does not fetch regional datasets on Overview open, only on demand", async ({ page }) => {
     await openPopup(page, { language: "tc" });
     await expect
       .poll(() =>
@@ -449,17 +467,32 @@ test.describe("minimal three-tab popup navigation", () => {
     expect(new Set(initialMessages)).not.toContain("refreshRegionalWeather");
 
     await page.locator("#primary-tab-forecast").click();
-    await page.locator("#primary-tab-regional").click();
-    await page.locator("#primary-tab-overview").click();
-    const afterMessages = await page.evaluate(
+    const afterForecast = await page.evaluate(
       () => (window as unknown as { sentMessages: string[] }).sentMessages
     );
-    expect(afterMessages).toEqual(initialMessages);
+    expect(afterForecast).toEqual(initialMessages);
+
+    await page.locator("#primary-tab-regional").click();
+    await expect
+      .poll(() =>
+        page.evaluate(() => (window as unknown as { sentMessages: string[] }).sentMessages)
+      )
+      .toContain("refreshRegionalWeather");
+    const afterRegional = await page.evaluate(
+      () => (window as unknown as { sentMessages: string[] }).sentMessages
+    );
+    expect(afterRegional.filter((type) => type === "refreshRegionalWeather")).toHaveLength(1);
+    await page.locator("#primary-tab-overview").click();
+    expect(
+      await page.evaluate(() => (window as unknown as { sentMessages: string[] }).sentMessages)
+    ).toEqual(afterRegional);
 
     const requests = await page.evaluate(
       () => (window as unknown as { networkRequests: string[] }).networkRequests
     );
-    expect(requests.filter((url) => /ocf|detailed|regional/i.test(url))).toEqual([]);
+    expect(
+      requests.filter((url) => /ocf|detailed|hourlyRainfall|latestReadings_AWS1/i.test(url))
+    ).toEqual([]);
   });
 
   test("keeps warnings, rain nowcast, typhoon panel, radar controls and toolbar actions intact", async ({

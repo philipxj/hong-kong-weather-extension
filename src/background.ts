@@ -18,6 +18,7 @@ import {
   updateBadge
 } from "./shared/weather-service";
 import type { HourlyForecast } from "./shared/hourly-forecast";
+import { refreshRegionalWeather, type RegionalWeatherSnapshot } from "./shared/regional-weather";
 import type { CurrentWind } from "./shared/wind";
 import type { Language, WeatherData } from "./shared/types";
 
@@ -78,6 +79,7 @@ interface RefreshWeatherMessage {
 type RuntimeMessageResponse =
   | { ok: true; data: WeatherData | null }
   | { ok: true; hourly: HourlyForecast | null }
+  | { ok: true; regional: RegionalWeatherSnapshot }
   | { ok: true; wind: CurrentWind | null }
   | { ok: true; notification: NotificationTestResult }
   | { ok: true }
@@ -118,6 +120,15 @@ browserApi.runtime.onMessage<RefreshWeatherMessage, RuntimeMessageResponse>(asyn
       data: await runRainNowcastTask(key, () =>
         refreshRainNowcast(settings, { force: message.force === true })
       )
+    };
+  }
+  if (message?.type === "refreshRegionalWeather") {
+    const language = isLanguage(message.language)
+      ? message.language
+      : (await getSettings()).language;
+    return {
+      ok: true,
+      regional: await refreshRegionalWeather(language, { force: message.force === true })
     };
   }
   if (message?.type === "testNotification") {

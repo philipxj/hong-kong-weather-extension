@@ -25,6 +25,15 @@ import {
   selectPrimaryTropicalCyclone,
   tropicalCycloneDirectionLabel
 } from "../shared/weather-service";
+import {
+  assembleRegionalRows,
+  filterRegionalRows,
+  formatRegionalValue,
+  getCachedRegionalWeather,
+  REGIONAL_REGIONS,
+  type RegionalRegion,
+  type RegionalWeatherSnapshot
+} from "../shared/regional-weather";
 import type {
   ForecastDay,
   ImageryType,
@@ -46,8 +55,13 @@ import {
   rainNowcastView,
   readingScope
 } from "./location-reading";
-import { createLocationSelector } from "./location-selector";
-import { DEFAULT_LOCATION_ID, selectLocationTemperature } from "../shared/hk-locations";
+import { applyLocationSelection, createLocationSelector } from "./location-selector";
+import {
+  DEFAULT_LOCATION_ID,
+  isLocationId,
+  selectLocationTemperature,
+  type LocationId
+} from "../shared/hk-locations";
 import type { CurrentWind } from "../shared/wind";
 
 // Hourly forecast rendering and localized controls share the popup rendering owner.
@@ -520,6 +534,291 @@ class HourlyStrip {
   }
 }
 
+const REGIONAL_COPY = {
+  tc: {
+    title: "分區天氣",
+    filters: ["全部", "香港島", "九龍", "新界"] as const,
+    filterGroup: "地區篩選",
+    tableRegion: "分區天氣資料",
+    headers: ["氣象站", "氣溫 (°C)", "相對濕度 (%)", "過去1小時雨量 (mm)"],
+    loading: "載入分區天氣資料中…",
+    empty: "沒有符合的地區天氣資料",
+    stale: "部分資料可能已過時",
+    partial: "部分資料未能載入，未提供的數值以 -- 顯示（並非 0）",
+    unavailable: "未能載入分區天氣資料",
+    missing: "沒有資料（並非 0）",
+    sources: "來源：香港天文台 rhrread、自動氣象站及過去1小時自動氣象站雨量 · © 香港特區政府",
+    timestamps: (temp: string, humidity: string, rain: string) =>
+      `氣溫觀測 ${temp} · 濕度觀測 ${humidity} · 雨量截至 ${rain}（過去1小時）`,
+    selectDistrict: "選取此區以更新概覽",
+    unselectable: "此氣象站沒有對應的地區選項"
+  },
+  sc: {
+    title: "分区天气",
+    filters: ["全部", "香港岛", "九龙", "新界"] as const,
+    filterGroup: "地区筛选",
+    tableRegion: "分区天气资料",
+    headers: ["气象站", "气温 (°C)", "相对湿度 (%)", "过去1小时雨量 (mm)"],
+    loading: "加载分区天气资料中…",
+    empty: "没有符合条件的地区天气资料",
+    stale: "部分资料可能已过时",
+    partial: "部分资料未能载入，未提供的数值以 -- 显示（并非 0）",
+    unavailable: "未能载入分区天气资料",
+    missing: "没有资料（并非 0）",
+    sources: "来源：香港天文台 rhrread、自动气象站及过去1小时自动气象站雨量 · © 香港特区政府",
+    timestamps: (temp: string, humidity: string, rain: string) =>
+      `气温观测 ${temp} · 湿度观测 ${humidity} · 雨量截至 ${rain}（过去1小时）`,
+    selectDistrict: "选取此区以更新概览",
+    unselectable: "此气象站没有对应的地区选项"
+  },
+  en: {
+    title: "Regional Weather",
+    filters: ["All", "Hong Kong Island", "Kowloon", "New Territories"] as const,
+    filterGroup: "Region filter",
+    tableRegion: "Regional weather readings",
+    headers: ["Station", "Temp (°C)", "Humidity (%)", "Past-hour rain (mm)"],
+    loading: "Loading regional weather…",
+    empty: "No regional weather data available",
+    stale: "Some data may be stale",
+    partial: "Some datasets unavailable; -- means missing, not zero",
+    unavailable: "Unable to load regional weather",
+    missing: "Unavailable (not zero)",
+    sources: "Source: HKO rhrread, automatic weather stations & past-hour station rainfall · © HKSAR Government",
+    timestamps: (temp: string, humidity: string, rain: string) =>
+      `Temp observed ${temp} · RH observed ${humidity} · Rain ending ${rain} (past hour)`,
+    selectDistrict: "Select this district to update Overview",
+    unselectable: "No district option for this station"
+  }
+};
+
+class RegionalDashboard {
+  private readonly title = query<HTMLElement>("#regional-detail-title");
+  private readonly filters = query<HTMLElement>("#regional-filters");
+  private readonly filterButtons = Array.from(
+    document.querySelectorAll<HTMLButtonElement>(".regional-filter")
+  );
+  private readonly status = query<HTMLElement>("#regional-status");
+  private readonly timestamps = query<HTMLElement>("#regional-timestamps");
+  private readonly scroll = query<HTMLElement>("#regional-scroll");
+  private readonly rows = query<HTMLElement>("#regional-rows");
+  private readonly empty = query<HTMLElement>("#regional-detail-empty");
+  private readonly source = query<HTMLElement>("#regional-source");
+  private readonly headers = [
+    query<HTMLElement>("#regional-col-station"),
+    query<HTMLElement>("#regional-col-temperature"),
+    query<HTMLElement>("#regional-col-humidity"),
+    query<HTMLElement>("#regional-col-rainfall")
+  ];
+  private language: Language = "tc";
+  private region: RegionalRegion = "all";
+  private snapshot: RegionalWeatherSnapshot | null = null;
+  private loading = false;
+  private error: string | null = null;
+  private selectedLocation: LocationId = DEFAULT_LOCATION_ID;
+  onSelectLocation: (locationId: LocationId) => void = () => undefined;
+
+  constructor() {
+    this.filterButtons.forEach((button, index) => {
+      button.addEventListener("click", () => this.setRegion(REGIONAL_REGIONS[index] ?? "all"));
+    });
+    this.filters.addEventListener("keydown", (event) => {
+      const current = this.filterButtons.indexOf(event.target as HTMLButtonElement);
+      if (current < 0) return;
+      let next: number | undefined;
+      if (event.key === "ArrowRight") next = (current + 1) % this.filterButtons.length;
+      else if (event.key === "ArrowLeft")
+        next = (current + this.filterButtons.length - 1) % this.filterButtons.length;
+      else if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = this.filterButtons.length - 1;
+      if (next === undefined) return;
+      event.preventDefault();
+      const target = this.filterButtons[next];
+      if (target) {
+        this.setRegion(REGIONAL_REGIONS[next] ?? "all");
+        target.focus();
+      }
+    });
+    this.setCopy("tc");
+  }
+
+  setCopy(language: Language): void {
+    this.language = language;
+    const copy = REGIONAL_COPY[language];
+    this.title.textContent = copy.title;
+    this.filterButtons.forEach((button, index) => {
+      button.textContent = copy.filters[index] ?? "";
+    });
+    this.filters.setAttribute("aria-label", copy.filterGroup);
+    this.scroll.setAttribute("aria-label", copy.tableRegion);
+    this.headers.forEach((header, index) => {
+      header.textContent = copy.headers[index] ?? "";
+    });
+    this.source.textContent = copy.sources;
+    this.render();
+  }
+
+  setLoading(): void {
+    this.snapshot = null;
+    this.loading = true;
+    this.error = null;
+    this.render();
+  }
+
+  setError(message: string): void {
+    this.snapshot = null;
+    this.loading = false;
+    this.error = message;
+    this.render();
+  }
+
+  set(snapshot: RegionalWeatherSnapshot | null): void {
+    this.snapshot = snapshot;
+    this.loading = false;
+    this.error = null;
+    this.render();
+  }
+
+  setSelectedLocation(locationId: LocationId): void {
+    this.selectedLocation = locationId;
+    this.renderRows();
+  }
+
+  private setRegion(region: RegionalRegion): void {
+    this.region = region;
+    this.filterButtons.forEach((button, index) => {
+      button.setAttribute("aria-pressed", String(REGIONAL_REGIONS[index] === region));
+    });
+    this.scroll.scrollTop = 0;
+    this.renderRows();
+  }
+
+  private render(): void {
+    const copy = REGIONAL_COPY[this.language];
+    const statuses: string[] = [];
+    let alert = false;
+    if (this.error) {
+      statuses.push(`${copy.unavailable} (${this.error})`);
+      alert = true;
+    } else if (this.loading) {
+      statuses.push(copy.loading);
+    } else if (this.snapshot) {
+      const slots = [this.snapshot.stations, this.snapshot.rainfall, this.snapshot.humidity];
+      if (slots.every((slot) => !slot.data && !slot.error)) {
+        statuses.push(copy.empty);
+      } else {
+        if (slots.some((slot) => slot.stale || slot.error)) {
+          statuses.push(copy.stale);
+          alert = true;
+        }
+        if (slots.some((slot) => slot.error || !slot.data)) {
+          statuses.push(copy.partial);
+          alert = true;
+        }
+      }
+    }
+    this.status.textContent = statuses.join(" · ");
+    this.status.classList.toggle("is-alert", alert);
+    this.status.title = this.status.textContent;
+
+    const slots = this.snapshot;
+    this.timestamps.textContent = slots
+      ? copy.timestamps(
+          formatHktShortTime(slots.stations.sourceTime),
+          formatHktShortTime(slots.humidity.sourceTime),
+          formatHktShortTime(slots.rainfall.sourceTime)
+        )
+      : "";
+    this.renderRows();
+  }
+
+  private renderRows(): void {
+    const copy = REGIONAL_COPY[this.language];
+    const snapshot = this.snapshot;
+    const allRows = snapshot ? assembleRegionalRows(snapshot, snapshot.language, "all") : [];
+    const rows = filterRegionalRows(allRows, this.region);
+    this.rows.replaceChildren(
+      ...rows.map((row) => this.buildRow(row, copy))
+    );
+    this.empty.hidden = !this.loading && !this.error && rows.length > 0;
+    this.empty.textContent = this.loading
+      ? copy.loading
+      : this.error
+        ? `${copy.unavailable} (${this.error})`
+        : copy.empty;
+  }
+
+  private buildRow(
+    row: ReturnType<typeof assembleRegionalRows>[number],
+    copy: (typeof REGIONAL_COPY)[Language]
+  ): HTMLTableRowElement {
+    const tr = document.createElement("tr");
+    if (row.locationId && row.locationId === this.selectedLocation) {
+      tr.className = "is-selected";
+    }
+    const stationCell = document.createElement("td");
+    if (row.locationId) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "regional-station-select";
+      button.dataset.locationId = row.locationId;
+      button.title = `${row.place} · ${copy.selectDistrict}`;
+      const name = document.createElement("span");
+      name.className = "regional-station-name";
+      name.textContent = row.place;
+      button.append(name);
+      if (row.districtName) {
+        const district = document.createElement("span");
+        district.className = "regional-district-name";
+        district.textContent = row.districtName;
+        button.append(district);
+      }
+      button.addEventListener("click", () => this.onSelectLocation(row.locationId!));
+      stationCell.append(button);
+    } else {
+      const plain = document.createElement("span");
+      plain.className = "regional-station-plain";
+      plain.textContent = row.districtName ? `${row.place} · ${row.districtName}` : row.place;
+      plain.title = copy.unselectable;
+      stationCell.append(plain);
+    }
+    tr.append(
+      stationCell,
+      this.buildValueCell(row.temperature, "°C", copy.missing),
+      this.buildValueCell(row.humidity, "%", copy.missing),
+      this.buildValueCell(row.rainfall, "mm", copy.missing)
+    );
+    return tr;
+  }
+
+  private buildValueCell(
+    value: number | null | undefined,
+    unit: string,
+    missingLabel: string
+  ): HTMLTableCellElement {
+    const cell = document.createElement("td");
+    if (value == null) {
+      cell.textContent = "--";
+      cell.classList.add("regional-missing");
+      cell.title = missingLabel;
+    } else {
+      cell.textContent = formatRegionalValue(value, unit);
+    }
+    return cell;
+  }
+}
+
+function formatHktShortTime(value: string | null): string {
+  if (!value) return "--";
+  const time = Date.parse(value);
+  if (!Number.isFinite(time)) return "--";
+  return new Intl.DateTimeFormat("en-HK", {
+    timeZone: "Asia/Hong_Kong",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).format(time);
+}
+
 type WarningSignalClass = WeatherWarning["type"];
 type SidePanelType = ImageryType | "typhoon";
 
@@ -801,8 +1100,6 @@ const els = {
   ],
   forecastDetailTitle: query<HTMLElement>("#forecast-detail-title"),
   forecastDetailEmpty: query<HTMLElement>("#forecast-detail-empty"),
-  regionalDetailTitle: query<HTMLElement>("#regional-detail-title"),
-  regionalDetailEmpty: query<HTMLElement>("#regional-detail-empty"),
   updating: query<HTMLElement>("#updating"),
   error: query<HTMLElement>("#error"),
   cacheNote: query<HTMLElement>("#cache-note"),
@@ -875,6 +1172,11 @@ const els = {
 
 const hourlyStrip = new HourlyStrip(query("#hourly-forecast"));
 let hourlyLoadGeneration = 0;
+const regionalDashboard = new RegionalDashboard();
+let regionalLoadGeneration = 0;
+regionalDashboard.onSelectLocation = (locationId) => {
+  void selectRegionalLocation(locationId);
+};
 let loadGeneration = 0;
 let districtGeneration = 0;
 
@@ -1029,10 +1331,56 @@ await load();
 function selectPrimaryPanel(panel: PrimaryPanel, options: { focusTab?: boolean } = {}): void {
   activePrimaryPanel = panel;
   syncPrimaryPanels();
-  if (panel === "overview" && !els.content.hidden) fitWeatherTitle();
+  if (panel === "overview" && !els.content.hidden) {
+    fitWeatherTitle();
+  } else if (panel === "regional") {
+    void loadRegionalWeather(false);
+  }
   if (options.focusTab) {
     els.primaryTabButtons[PRIMARY_PANEL_ORDER.indexOf(panel)]?.focus();
   }
+}
+
+/** Regional-only datasets are loaded on demand; Overview startup never requests them. */
+async function loadRegionalWeather(force: boolean): Promise<void> {
+  const settings = state.settings;
+  if (!settings) return;
+  const language = settings.language;
+  const generation = ++regionalLoadGeneration;
+  if (force) {
+    regionalDashboard.setLoading();
+  } else {
+    const cached = await getCachedRegionalWeather(language);
+    if (generation !== regionalLoadGeneration || activePrimaryPanel !== "regional") return;
+    if (cached) regionalDashboard.set(cached);
+    else regionalDashboard.setLoading();
+  }
+  try {
+    const response = await browserApi.runtime.sendMessage<
+      { ok: true; regional: RegionalWeatherSnapshot } | { ok: false; error: string }
+    >({
+      type: "refreshRegionalWeather",
+      force,
+      language
+    });
+    if (generation !== regionalLoadGeneration || activePrimaryPanel !== "regional") return;
+    if (response?.ok && response.regional?.language === language) {
+      regionalDashboard.set(response.regional);
+    } else {
+      regionalDashboard.setError(response && !response.ok ? response.error : "HKO unavailable");
+    }
+  } catch (error) {
+    if (generation !== regionalLoadGeneration || activePrimaryPanel !== "regional") return;
+    regionalDashboard.setError(errorMessage(error, "HKO unavailable"));
+  }
+}
+
+/** Uses the shared district selection path (#98) so badge, hourly, wind and nowcast stay in sync. */
+async function selectRegionalLocation(locationId: LocationId): Promise<void> {
+  if (!state.settings || !isLocationId(locationId)) return;
+  const settings = await applyLocationSelection(locationId);
+  regionalDashboard.setSelectedLocation(settings.location);
+  await onDistrictApplied(settings);
 }
 
 function syncPrimaryPanels(): void {
@@ -1083,6 +1431,7 @@ async function load({ force = false }: { force?: boolean } = {}): Promise<void> 
       };
     } else {
       renderFatalError(error);
+      if (activePrimaryPanel === "regional") void loadRegionalWeather(force);
       return;
     }
   } finally {
@@ -1094,6 +1443,7 @@ async function load({ force = false }: { force?: boolean } = {}): Promise<void> 
       }
     }
   }
+  if (activePrimaryPanel === "regional") void loadRegionalWeather(force);
   render();
   if (hasChosenDistrict()) void loadRainNowcast(force);
 }
@@ -1252,6 +1602,7 @@ function render(): void {
   els.content.dataset.weatherScene = scene;
   setWeatherIcon(els.weatherIcon, data.current.icon, caption);
   const location = state.settings?.location ?? DEFAULT_LOCATION_ID;
+  regionalDashboard.setSelectedLocation(location);
   const temperature = selectLocationTemperature(data.current, location, data.language);
   els.topTemp.textContent = formatDegree(temperature.value);
   els.topHumidity.textContent = formatUnit(data.current.humidity, "%");
@@ -2099,8 +2450,7 @@ function applyLanguage(language: Language): void {
   });
   els.forecastDetailTitle.textContent = localized.forecastDetailTitle;
   els.forecastDetailEmpty.textContent = localized.forecastDetailEmpty;
-  els.regionalDetailTitle.textContent = localized.regionalDetailTitle;
-  els.regionalDetailEmpty.textContent = localized.regionalDetailEmpty;
+  regionalDashboard.setCopy(language);
   const location = state.settings?.location ?? DEFAULT_LOCATION_ID;
   districtSelector.render(language, location);
   renderReadingScope(language);

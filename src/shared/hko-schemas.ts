@@ -152,6 +152,39 @@ export const hkoWarningInfoSchema: ParseSchema<HkoWarningInfo> = {
   }
 };
 
+export interface HkoHourlyRainfallItem {
+  automaticWeatherStation?: string;
+  automaticWeatherStationID?: string;
+  unit?: string;
+  value?: string | number;
+  [key: string]: unknown;
+}
+
+export interface HkoHourlyRainfall {
+  obsTime?: string;
+  hourlyRainfall?: HkoHourlyRainfallItem[];
+  [key: string]: unknown;
+}
+
+export const hkoHourlyRainfallSchema: ParseSchema<HkoHourlyRainfall> = {
+  parse(value) {
+    const rainfall = objectRecord(value, "HKO hourly rainfall");
+    return {
+      ...rainfall,
+      obsTime: optionalString(rainfall.obsTime),
+      hourlyRainfall: optionalObjectArray(rainfall.hourlyRainfall, "hourlyRainfall").map(
+        (item) => ({
+          ...item,
+          automaticWeatherStation: optionalString(item.automaticWeatherStation),
+          automaticWeatherStationID: optionalString(item.automaticWeatherStationID),
+          unit: optionalString(item.unit),
+          value: optionalPrimitive(item.value, "hourlyRainfall.value")
+        })
+      )
+    };
+  }
+};
+
 function objectRecord(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error(`${label} must be an object.`);

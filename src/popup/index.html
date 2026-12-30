@@ -361,7 +361,7 @@
       </section>
       <section
         id="panel-regional"
-        class="detail-panel"
+        class="detail-panel regional-panel"
         role="tabpanel"
         aria-labelledby="primary-tab-regional"
         tabindex="-1"
@@ -369,9 +369,53 @@
         data-detail-hook="regional-weather"
         hidden
       >
-        <div id="regional-detail-content" class="detail-panel-body">
-          <h2 id="regional-detail-title" class="detail-panel-title"></h2>
-          <p id="regional-detail-empty" class="detail-panel-empty"></p>
+        <div id="regional-detail-content" class="detail-panel-body regional-dashboard">
+          <div class="regional-header">
+            <h2 id="regional-detail-title" class="detail-panel-title"></h2>
+            <div id="regional-filters" class="regional-filters" role="group">
+              <button
+                type="button"
+                class="regional-filter"
+                data-region="all"
+                aria-pressed="true"
+              ></button>
+              <button
+                type="button"
+                class="regional-filter"
+                data-region="hk-island"
+                aria-pressed="false"
+              ></button>
+              <button
+                type="button"
+                class="regional-filter"
+                data-region="kowloon"
+                aria-pressed="false"
+              ></button>
+              <button
+                type="button"
+                class="regional-filter"
+                data-region="new-territories"
+                aria-pressed="false"
+              ></button>
+            </div>
+          </div>
+          <p id="regional-status" class="regional-status" role="status" aria-live="polite"></p>
+          <p id="regional-timestamps" class="regional-timestamps"></p>
+          <div id="regional-scroll" class="regional-scroll" role="region" tabindex="0">
+            <table class="regional-table">
+              <thead>
+                <tr>
+                  <th id="regional-col-station" scope="col"></th>
+                  <th id="regional-col-temperature" scope="col"></th>
+                  <th id="regional-col-humidity" scope="col"></th>
+                  <th id="regional-col-rainfall" scope="col"></th>
+                </tr>
+              </thead>
+              <tbody id="regional-rows"></tbody>
+            </table>
+            <p id="regional-detail-empty" class="detail-panel-empty" hidden></p>
+          </div>
+          <p id="regional-source" class="regional-source"></p>
         </div>
       </section>
       <div id="district-selector-menu" class="district-selector-menu" hidden>
