@@ -51,6 +51,10 @@ interface InitOptions {
   omitStations?: string[];
   /** Delay in ms applied to refreshHourlyForecast per district. */
   delayedHourlyFor?: Record<string, number>;
+  /** Optional current wind reading per district (#85 integration). */
+  windByLocation?: Record<string, { station: string; directionText: string; speedKmh: number }>;
+  /** Delay in ms applied to refreshCurrentWind for a specific district. */
+  delayedWindFor?: Record<string, number>;
 }
 
 async function installMock(page: Page, options: InitOptions): Promise<void> {
@@ -75,6 +79,8 @@ async function installMock(page: Page, options: InitOptions): Promise<void> {
       staleCache,
       omitStations,
       delayedHourlyFor,
+      windByLocation,
+      delayedWindFor,
       locations,
       hourlyStations
     }) => {
@@ -299,13 +305,38 @@ async function installMock(page: Page, options: InitOptions): Promise<void> {
                   );
                 });
               }
+              if (message.type === "refreshCurrentWind") {
+                const location = settings.location;
+                const reading = windByLocation?.[location];
+                const response = {
+                  ok: true,
+                  wind: reading
+                    ? {
+                        locationId: location,
+                        language: settings.language,
+                        station: reading.station,
+                        fallback: false,
+                        direction: "SE",
+                        directionText: reading.directionText,
+                        speedKmh: reading.speedKmh,
+                        observedAt: "202612121600",
+                        fetchedAt: Date.now()
+                      }
+                    : null
+                };
+                const delay = delayedWindFor?.[location] ?? 0;
+                if (!delay) return Promise.resolve(response);
+                return new Promise((resolve) => {
+                  setTimeout(() => resolve(response), delay);
+                });
+              }
               return Promise.resolve({ ok: true });
             }
           }
         }
       });
     },
-    { location, language, nowcastMode, weatherFails: options.weatherFails, warningRain: options.warningRain, delayedRainFor: options.delayedRainFor, weatherDelayMs: options.weatherDelayMs, staleCache: options.staleCache, omitStations: options.omitStations, delayedHourlyFor: options.delayedHourlyFor, locations: HONG_KONG_LOCATIONS, hourlyStations: Object.fromEntries(HONG_KONG_LOCATIONS.map((item) => [item.id, hourlyStationForLocation(item.id)?.code])) } as const
+    { location, language, nowcastMode, weatherFails: options.weatherFails, warningRain: options.warningRain, delayedRainFor: options.delayedRainFor, weatherDelayMs: options.weatherDelayMs, staleCache: options.staleCache, omitStations: options.omitStations, delayedHourlyFor: options.delayedHourlyFor, windByLocation: options.windByLocation, delayedWindFor: options.delayedWindFor, locations: HONG_KONG_LOCATIONS, hourlyStations: Object.fromEntries(HONG_KONG_LOCATIONS.map((item) => [item.id, hourlyStationForLocation(item.id)?.code])) } as const
   );
 }
 
@@ -669,6 +700,33 @@ test("clears the previous district hourly forecast on switch and ignores a stale
   await page.clock.runFor(400);
   await expect(page.locator("#hourly-forecast")).toHaveAttribute("data-station", "SHA");
   await expect(page.locator(".hourly-column")).toHaveCount(7);
+});
+
+test("switches the current wind card to the new district without showing stale wind", async ({
+  page
+}) => {
+  await openPopup(page, {
+    location: "kwun-tong",
+    language: "tc",
+    windByLocation: {
+      "kwun-tong": { station: "觀塘", directionText: "東南", speedKmh: 9 },
+      "sha-tin": { station: "沙田", directionText: "西北", speedKmh: 14 }
+    },
+    delayedWindFor: { "sha-tin": 800 }
+  });
+  await expect(page.locator("#wind-reading")).toBeVisible();
+  await expect(page.locator("#wind-reading")).toHaveAttribute("title", /觀塘/);
+  await expect(page.locator("#top-wind-speed")).toHaveText("9");
+
+  await toggle(page).click();
+  await options(page).filter({ hasText: "沙田" }).click();
+
+  await expect(page.locator("#wind-reading")).toBeHidden();
+  await page.clock.runFor(900);
+  await expect(page.locator("#wind-reading")).toBeVisible();
+  await expect(page.locator("#wind-reading")).toHaveAttribute("title", /沙田/);
+  await expect(page.locator("#top-wind-direction")).toHaveText("西北");
+  await expect(page.locator("#top-wind-speed")).toHaveText("14");
 });
 
 test("keeps the open selector through a background weather refresh", async ({ page }) => {

@@ -829,6 +829,44 @@ html[lang="en"] .legacy-weather-title {
   color: #bdf394;
 }
 
+.legacy-reading-wind {
+  position: absolute;
+  right: 18px;
+  bottom: 13px;
+  z-index: 1;
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  width: 168px;
+  height: 46px;
+  padding: 7px 9px;
+}
+
+.legacy-reading-wind strong {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  overflow: hidden;
+}
+
+.legacy-reading-wind .wind-direction,
+.legacy-reading-wind .wind-speed {
+  color: #fff;
+  font-size: 20px;
+  font-weight: 790;
+  line-height: 1;
+}
+
+.legacy-reading-wind .wind-direction {
+  font-size: 16px;
+}
+
+.legacy-reading-wind .wind-unit {
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .rain-nowcast {
   position: relative;
   z-index: 1;
