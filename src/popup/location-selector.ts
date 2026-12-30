@@ -72,6 +72,7 @@ export function createLocationSelector(config: LocationSelectorConfig): Location
   let selected: LocationId = DEFAULT_LOCATION_ID;
   let open = false;
   let applying = false;
+  let rendered = false;
 
   const visibleOptions = (): HTMLButtonElement[] =>
     [...options.querySelectorAll<HTMLButtonElement>("[role='option']")].filter(
@@ -214,9 +215,14 @@ export function createLocationSelector(config: LocationSelectorConfig): Location
   }
 
   function render(nextLanguage: Language, nextSelected: LocationId): void {
+    const next = isLocationId(nextSelected) ? nextSelected : DEFAULT_LOCATION_ID;
+    // A background refresh re-renders the popup; keep the open menu and focused option
+    // untouched when neither the language nor the district changed.
+    if (rendered && language === nextLanguage && selected === next) return;
+    rendered = true;
     const wasOpen = open;
     language = nextLanguage;
-    selected = isLocationId(nextSelected) ? nextSelected : DEFAULT_LOCATION_ID;
+    selected = next;
     const copy = COPY[language] ?? COPY.tc;
     const name = selected === DEFAULT_LOCATION_ID ? null : HONG_KONG_LOCATIONS.find(
       (location) => location.id === selected

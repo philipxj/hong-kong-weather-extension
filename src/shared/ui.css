@@ -807,7 +807,7 @@ html[lang="en"] .legacy-weather-title {
 }
 
 .district-selector-option[aria-selected="true"] {
-  color: var(--text-strong);
+  color: var(--color-text);
   font-weight: 700;
   background: var(--accent-soft);
   border-color: var(--accent);

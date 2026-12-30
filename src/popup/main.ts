@@ -997,6 +997,8 @@ async function onDistrictApplied(settings: Settings): Promise<void> {
   // The single cache document still holds the previous district's nowcast; hide it until
   // the authoritative background refresh returns one for the new selection.
   if (state.data) state.data = { ...state.data, rainNowcast: null };
+  // Do not keep showing the previous station's hourly forecast while the new one loads.
+  hourlyStrip.set(null, hourlyStationForLocation(settings.location), settings.language);
   applyLanguage(settings.language);
   if (!state.data) {
     await load();

@@ -200,15 +200,13 @@ describe("station vs territory-wide reading scope", () => {
 
   it("distinguishes station temperature from territory-wide humidity and UV", () => {
     expect(readingScope("kwun-tong", "tc")).toMatchObject({
-      note: "觀塘站氣溫 · 濕度／紫外線為全港讀數",
+      note: "氣溫：所選地區站 · 濕度／紫外線：全港",
       temperatureTitle: "觀塘 氣溫（觀塘 氣象站讀數）"
     });
-    expect(readingScope("kwun-tong", "sc").note).toBe("观塘站气温 · 湿度／紫外线为全港读数");
-    expect(readingScope("central-western", "tc")).toMatchObject({
-      note: "香港公園站氣溫 · 濕度／紫外線為全港讀數"
-    });
+    expect(readingScope("kwun-tong", "sc").note).toBe("气温：所选地区站 · 湿度／紫外线：全港");
+    expect(readingScope("central-western", "tc").temperatureTitle).toContain("香港公園 氣象站");
     expect(readingScope("central-western", "en")).toMatchObject({
-      note: "Temp: Hong Kong Park station · Humidity/UV: territory-wide",
+      note: "Station temp · Humidity/UV: HK-wide",
       temperatureTitle: "Central & Western temperature (Hong Kong Park station reading)"
     });
     expect(readingScope("kwun-tong", "en").humidityTitle).toContain("territory-wide");
@@ -216,11 +214,11 @@ describe("station vs territory-wide reading scope", () => {
   });
 
   it("states that the HKO HQ fallback is shown when the station has no reading", () => {
-    expect(readingScope("central-western", "tc", false).note).toContain("天文台總部後備讀數");
+    expect(readingScope("central-western", "tc", false).note).toContain("天文台總部後備");
     expect(readingScope("central-western", "tc", false).temperatureTitle).toContain(
       "天文台總部"
     );
-    expect(readingScope("central-western", "en", false).note).toContain("HKO HQ fallback");
+    expect(readingScope("central-western", "en", false).note).toContain("HQ fallback temp");
     expect(readingScope("central-western", "en", false).temperatureTitle).toContain(
       "Hong Kong Park station unavailable"
     );

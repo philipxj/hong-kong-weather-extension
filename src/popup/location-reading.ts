@@ -18,8 +18,8 @@ const TEMPERATURE_LABELS: Record<Language, { current: string; district: string }
 const SCOPE_COPY: Record<
   Language,
   {
-    note: (station: string) => string;
-    fallbackNote: (station: string) => string;
+    note: string;
+    fallbackNote: string;
     temperatureTitle: (district: string, station: string) => string;
     fallbackTemperatureTitle: (district: string, station: string) => string;
     defaultTemperatureTitle: string;
@@ -29,8 +29,8 @@ const SCOPE_COPY: Record<
   }
 > = {
   tc: {
-    note: (station) => `${station}站氣溫 · 濕度／紫外線為全港讀數`,
-    fallbackNote: () => `氣溫為天文台總部後備讀數 · 濕度／紫外線為全港讀數`,
+    note: "氣溫：所選地區站 · 濕度／紫外線：全港",
+    fallbackNote: "氣溫：天文台總部後備 · 濕度／紫外線全港",
     temperatureTitle: (district, station) => `${district} 氣溫（${station} 氣象站讀數）`,
     fallbackTemperatureTitle: (district, station) =>
       `${district} 氣溫（${station} 氣象站暫無讀數，顯示香港天文台總部氣溫）`,
@@ -40,8 +40,8 @@ const SCOPE_COPY: Record<
     territoryTitle: "全港讀數"
   },
   sc: {
-    note: (station) => `${station}站气温 · 湿度／紫外线为全港读数`,
-    fallbackNote: () => `气温为天文台总部后备读数 · 湿度／紫外线为全港读数`,
+    note: "气温：所选地区站 · 湿度／紫外线：全港",
+    fallbackNote: "气温：天文台总部后备 · 湿度／紫外线全港",
     temperatureTitle: (district, station) => `${district} 气温（${station} 气象站读数）`,
     fallbackTemperatureTitle: (district, station) =>
       `${district} 气温（${station} 气象站暂无读数，显示香港天文台总部气温）`,
@@ -51,8 +51,8 @@ const SCOPE_COPY: Record<
     territoryTitle: "全港读数"
   },
   en: {
-    note: (station) => `Temp: ${station} station · Humidity/UV: territory-wide`,
-    fallbackNote: () => `Temp: HKO HQ fallback · Humidity/UV: territory-wide`,
+    note: "Station temp · Humidity/UV: HK-wide",
+    fallbackNote: "HQ fallback temp · Humidity/UV: HK-wide",
     temperatureTitle: (district, station) =>
       `${district} temperature (${station} station reading)`,
     fallbackTemperatureTitle: (district, station) =>
@@ -95,7 +95,7 @@ export function readingScope(
   const district = location.name[language];
   const station = location.temperatureStation[language];
   return {
-    note: hasStationReading ? copy.note(station) : copy.fallbackNote(station),
+    note: hasStationReading ? copy.note : copy.fallbackNote,
     temperatureTitle: hasStationReading
       ? copy.temperatureTitle(district, station)
       : copy.fallbackTemperatureTitle(district, station),

@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { createServer, type ViteDevServer } from "vite";
 
 import { HONG_KONG_LOCATIONS } from "../src/shared/hk-locations";
+import { hourlyStationForLocation } from "../src/shared/hourly-forecast";
 
 let server: ViteDevServer;
 let origin: string;
@@ -44,11 +45,15 @@ interface InitOptions {
   delayedRainFor?: Record<string, number>;
   /** Delay in ms applied to refreshWeather on every request. */
   weatherDelayMs?: number;
+  /** Mark the seeded cached weather as stale. */
+  staleCache?: boolean;
   /** Station names omitted from the rhrread temperature array. */
   omitStations?: string[];
+  /** Delay in ms applied to refreshHourlyForecast per district. */
+  delayedHourlyFor?: Record<string, number>;
 }
 
-async function openPopup(page: Page, options: InitOptions): Promise<void> {
+async function installMock(page: Page, options: InitOptions): Promise<void> {
   const { location, language, nowcastMode = "normal" } = options;
   await page.clock.install({ time: NOW });
   await page.clock.pauseAt(new Date(NOW.getTime() + 1000));
@@ -67,8 +72,11 @@ async function openPopup(page: Page, options: InitOptions): Promise<void> {
       warningRain,
       delayedRainFor,
       weatherDelayMs,
+      staleCache,
       omitStations,
-      locations
+      delayedHourlyFor,
+      locations,
+      hourlyStations
     }) => {
       const ends = ["202612121618", "202612121648", "202612121718", "202612121748"];
       const rainByLocation: Record<string, number[]> = {
@@ -79,7 +87,11 @@ async function openPopup(page: Page, options: InitOptions): Promise<void> {
       };
       const calls: Array<{ type: string; location: string; force?: boolean }> = [];
       const badgeUpdates: Array<{ location: string; text: string }> = [];
+      const storageListeners: Array<
+        (changes: Record<string, { newValue?: unknown }>, areaName: string) => void
+      > = [];
       let activeNowcastMode = nowcastMode;
+      let hourlyDelayActive = false;
       const storage = {
         sync: {
           get: (key: string) =>
@@ -91,6 +103,9 @@ async function openPopup(page: Page, options: InitOptions): Promise<void> {
           set: (items: Record<string, unknown>) => {
             for (const [key, value] of Object.entries(items)) {
               localStorage.setItem(`hk-weather-alerts:sync:${key}`, JSON.stringify(value));
+              for (const listener of storageListeners) {
+                listener({ [key]: { newValue: value } }, "sync");
+              }
             }
             return Promise.resolve();
           }
@@ -109,7 +124,7 @@ async function openPopup(page: Page, options: InitOptions): Promise<void> {
             return Promise.resolve();
           }
         },
-        onChanged: { addListener: () => undefined }
+        onChanged: { addListener: (listener: (changes: Record<string, { newValue?: unknown }>, areaName: string) => void) => storageListeners.push(listener) }
       };
       const readSettings = () =>
         JSON.parse(localStorage.getItem("hk-weather-alerts:sync:settings") || "{}") as {
@@ -191,12 +206,27 @@ async function openPopup(page: Page, options: InitOptions): Promise<void> {
         localStorage.setItem("hk-weather-alerts:sync:settings", JSON.stringify({ location, language }));
       }
       if (localStorage.getItem("hk-weather-alerts:local:weatherCache") === null) {
-        localStorage.setItem(
-          "hk-weather-alerts:local:weatherCache",
-          JSON.stringify(buildWeather(readSettings()))
-        );
+        const seeded = buildWeather(readSettings());
+        if (staleCache) seeded.stale = true;
+        localStorage.setItem("hk-weather-alerts:local:weatherCache", JSON.stringify(seeded));
       }
 
+      const buildHourly = (settings: { location: string; language: string }) => {
+        const code = hourlyStations[settings.location] ?? "HKO";
+        const now = Date.now();
+        const hour = 60 * 60_000;
+        return {
+          stationCode: code,
+          issuedAt: now - 60_000,
+          fetchedAt: now,
+          hours: Array.from({ length: 7 }, (_, index) => ({
+            time: Math.floor(now / hour) * hour + index * hour,
+            temperature: 21 + index,
+            humidity: 75,
+            icon: 51
+          }))
+        };
+      };
       const stationValue = (settings: { location: string; language: string }) => {
         const item = locations.find((entry) => entry.id === settings.location);
         return item ? 20 + locations.indexOf(item) : 22;
@@ -211,6 +241,14 @@ async function openPopup(page: Page, options: InitOptions): Promise<void> {
             activeNowcastMode = mode as typeof activeNowcastMode;
           }
         }
+      });
+      // Cross-page sync: localStorage's storage event stands in for chrome.storage.onChanged
+      // between the popup and the Options tab in this dev-server harness.
+      window.addEventListener("storage", (event) => {
+        if (!event.key?.startsWith("hk-weather-alerts:sync:") || !event.newValue) return;
+        const key = event.key.slice("hk-weather-alerts:sync:".length);
+        const parsed = JSON.parse(event.newValue) as unknown;
+        for (const listener of storageListeners) listener({ [key]: { newValue: parsed } }, "sync");
       });
       Object.defineProperty(globalThis, "chrome", {
         value: {
@@ -231,6 +269,7 @@ async function openPopup(page: Page, options: InitOptions): Promise<void> {
                 return Promise.resolve({ ok: true });
               }
               if (message.type === "refreshWeather") {
+                if (message.force) hourlyDelayActive = true;
                 if (weatherFails) return Promise.resolve({ ok: false });
                 if (!weatherDelayMs) return Promise.resolve({ ok: true, data: buildWeather(settings) });
                 return new Promise((resolve) => {
@@ -241,7 +280,14 @@ async function openPopup(page: Page, options: InitOptions): Promise<void> {
                 });
               }
               if (message.type === "refreshHourlyForecast") {
-                return Promise.resolve({ ok: true, hourly: null });
+                const hourly = buildHourly(settings);
+                const delay = hourlyDelayActive
+                  ? (delayedHourlyFor?.[hourly.stationCode] ?? 0)
+                  : 0;
+                if (!delay) return Promise.resolve({ ok: true, hourly });
+                return new Promise((resolve) => {
+                  setTimeout(() => resolve({ ok: true, hourly: buildHourly(readSettings()) }), delay);
+                });
               }
               if (message.type === "refreshRainNowcast") {
                 const delay = delayedRainFor?.[settings.location] ?? 0;
@@ -259,8 +305,12 @@ async function openPopup(page: Page, options: InitOptions): Promise<void> {
         }
       });
     },
-    { location, language, nowcastMode, weatherFails: options.weatherFails, warningRain: options.warningRain, delayedRainFor: options.delayedRainFor, weatherDelayMs: options.weatherDelayMs, omitStations: options.omitStations, locations: HONG_KONG_LOCATIONS } as const
+    { location, language, nowcastMode, weatherFails: options.weatherFails, warningRain: options.warningRain, delayedRainFor: options.delayedRainFor, weatherDelayMs: options.weatherDelayMs, staleCache: options.staleCache, omitStations: options.omitStations, delayedHourlyFor: options.delayedHourlyFor, locations: HONG_KONG_LOCATIONS, hourlyStations: Object.fromEntries(HONG_KONG_LOCATIONS.map((item) => [item.id, hourlyStationForLocation(item.id)?.code])) } as const
   );
+}
+
+async function openPopup(page: Page, options: InitOptions): Promise<void> {
+  await installMock(page, options);
   await page.setViewportSize({ width: 790, height: 438 });
   await page.goto(`${origin}/popup/index.html`);
   await expect(page.locator("#content")).toBeVisible();
@@ -324,8 +374,8 @@ test("label click opens a compact localized list of all supported locations", as
 
   const boxes = await layout(page);
   expect(boxes.shell.width).toBe(790);
-  // 438px baseline Overview plus the pre-existing 46px hourly-unavailable strip.
-  expect(boxes.shell.height).toBe(484);
+  // 438px baseline Overview plus the pre-existing 160px hourly strip.
+  expect(boxes.shell.height).toBe(598);
   expect(boxes.scrollWidth).toBeLessThanOrEqual(boxes.clientWidth);
   expect(boxes.contentScrollHeight).toBeLessThanOrEqual(boxes.contentClientHeight + 1);
   expect(boxes.menu).not.toBeNull();
@@ -380,7 +430,7 @@ test("updates district temperature, label, toolbar badge, rain nowcast and readi
   await expect(toggle(page)).toContainText("沙田 氣溫");
   await expect(page.locator("#top-temp")).toHaveText("35°");
   await expect(page.locator("#rain-nowcast")).toHaveText("約 1.5 小時後有中雨");
-  await expect(page.locator("#reading-scope-note")).toContainText("沙田站氣溫");
+  await expect(page.locator("#reading-scope-note")).toContainText("所選地區站");
   await expect(page.locator("#reading-scope-note")).toContainText("全港");
   await expect(page.locator(".legacy-reading:nth-child(2)")).toHaveAttribute(
     "title",
@@ -466,12 +516,12 @@ for (const language of ["sc", "en"] as const) {
       await expect(options(page).first()).toContainText("全港");
       await options(page).filter({ hasText: "观塘" }).click();
       await expect(toggle(page)).toContainText("观塘 气温");
-      await expect(page.locator("#reading-scope-note")).toContainText("观塘站气温");
+      await expect(page.locator("#reading-scope-note")).toContainText("所选地区站");
     } else {
       await expect(options(page).first()).toContainText("Hong Kong-wide");
       await options(page).filter({ hasText: "Central & Western" }).click();
       await expect(toggle(page)).toContainText("Central & Western temp");
-      await expect(page.locator("#reading-scope-note")).toContainText("territory-wide");
+      await expect(page.locator("#reading-scope-note")).toContainText("HK-wide");
     }
     const boxes = await layout(page);
     expect(boxes.labelTextFits).toBe(true);
@@ -559,7 +609,7 @@ test("labels the HKO HQ fallback when the chosen station has no reading", async 
 
   await expect(toggle(page)).toContainText("中西區 氣溫");
   await expect(page.locator("#top-temp")).toHaveText("22°");
-  await expect(page.locator("#reading-scope-note")).toContainText("天文台總部後備讀數");
+  await expect(page.locator("#reading-scope-note")).toContainText("天文台總部後備");
   await expect(page.locator("#reading-scope-note")).not.toContainText("香港公園站氣溫");
   await expect(page.locator(".legacy-reading:first-child")).toHaveAttribute(
     "title",
@@ -589,4 +639,127 @@ test("clears updating state when switching district during a weather refresh", a
   await expect(toggle(page)).toContainText("沙田 氣溫");
   await expect(page.locator("#top-temp")).toHaveText("35°");
   await expect(page.locator("#rain-nowcast")).toHaveText("約 1.5 小時後有中雨");
+});
+
+test("clears the previous district hourly forecast on switch and ignores a stale response", async ({
+  page
+}) => {
+  await openPopup(page, {
+    location: "kwun-tong",
+    language: "tc",
+    delayedHourlyFor: { KTG: 900, SHA: 600 }
+  });
+  await expect(page.locator(".hourly-column")).toHaveCount(7);
+  await expect(page.locator("#hourly-forecast")).toHaveAttribute("data-station", "KTG");
+
+  // Trigger a slow hourly fetch for KTG, then switch to Sha Tin while it is in flight.
+  await page.locator("#refresh").click();
+  await toggle(page).click();
+  await options(page).filter({ hasText: "沙田" }).click();
+
+  await expect(page.locator("#hourly-forecast")).toHaveAttribute("data-station", "SHA");
+  await expect(page.locator(".hourly-column")).toHaveCount(0);
+  await expect(page.locator("#hourly-unavailable")).toBeVisible();
+
+  await page.clock.runFor(700);
+  await expect(page.locator(".hourly-column")).toHaveCount(7);
+  await expect(page.locator("#hourly-unavailable")).toBeHidden();
+
+  // The delayed KTG response must not bring back the previous district's hourly readings.
+  await page.clock.runFor(400);
+  await expect(page.locator("#hourly-forecast")).toHaveAttribute("data-station", "SHA");
+  await expect(page.locator(".hourly-column")).toHaveCount(7);
+});
+
+test("keeps the open selector through a background weather refresh", async ({ page }) => {
+  await openPopup(page, { location: "kwun-tong", language: "tc", weatherDelayMs: 900 });
+
+  await page.locator("#refresh").click();
+  await toggle(page).click();
+  await options(page).nth(4).focus();
+  await page.clock.runFor(1000);
+
+  await expect(menu(page)).toBeVisible();
+  await expect(options(page).nth(4)).toBeFocused();
+  await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
+});
+
+test("keeps the selected district readable in dark mode", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await openPopup(page, { location: "kwun-tong", language: "tc" });
+  await toggle(page).click();
+
+  const contrast = await page.evaluate(() => {
+    const option = document.querySelector<HTMLElement>(
+      "#district-selector-options [aria-selected='true']"
+    )!;
+    const menu = document.querySelector<HTMLElement>("#district-selector-menu")!;
+    const parse = (value: string) => value.match(/[\d.]+/g)!.slice(0, 3).map(Number);
+    const luminance = (rgb: number[]) => {
+      const [r = 0, g = 0, b = 0] = rgb.map((v) => {
+        const c = v / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const fg = luminance(parse(getComputedStyle(option).color));
+    const bg = luminance(parse(getComputedStyle(menu).backgroundColor));
+    return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+  });
+  expect(contrast).toBeGreaterThanOrEqual(4.5);
+});
+
+test("does not let an open Settings tab overwrite a quick district switch", async ({ page }) => {
+  await openPopup(page, { location: "kwun-tong", language: "tc" });
+  const settingsPage = await page.context().newPage();
+  await installMock(settingsPage, { location: "kwun-tong", language: "tc" });
+  await settingsPage.goto(`${origin}/options/index.html`);
+  await expect(settingsPage.locator("#location")).toHaveValue("kwun-tong");
+
+  await toggle(page).click();
+  await options(page).filter({ hasText: "沙田" }).click();
+  await expect(settingsPage.locator("#location")).toHaveValue("sha-tin");
+
+  // Saving an unrelated preference in the already-open Settings tab must keep Sha Tin.
+  await settingsPage.locator("#notifyIssued").uncheck();
+  await settingsPage.locator("button[type='submit']").click();
+
+  await page.goto(`${origin}/popup/index.html`);
+  await expect(toggle(page)).toContainText("沙田 氣溫");
+  expect(await page.evaluate(() => window.__mock.readSettings().location)).toBe("sha-tin");
+  await settingsPage.close();
+});
+
+test("fits the English scope note for the longest station with cached and updating states", async ({
+  page
+}) => {
+  await openPopup(page, {
+    location: "tsuen-wan",
+    language: "en",
+    weatherDelayMs: 900,
+    staleCache: true
+  });
+  await page.locator("#refresh").click();
+  await toggle(page).click();
+  await options(page).filter({ hasText: "Tsuen Wan" }).click();
+
+  await expect(page.locator("#updating")).toBeVisible();
+  await expect(page.locator("#cache-note")).toHaveText("Cached data");
+
+  const metrics = await page.evaluate(() => {
+    const note = document.querySelector<HTMLElement>("#reading-scope-note")!;
+    const status = document.querySelector<HTMLElement>(".legacy-meta-status")!;
+    const time = document.querySelector<HTMLElement>(".hong-kong-time")!;
+    return {
+      noteText: note.textContent ?? "",
+      noteTruncated: note.scrollWidth > note.clientWidth + 1,
+      statusTruncated: status.scrollWidth > status.clientWidth + 1,
+      statusRight: status.getBoundingClientRect().right,
+      timeLeft: time.getBoundingClientRect().left
+    };
+  });
+  expect(metrics.noteText).not.toBe("");
+  expect(metrics.noteTruncated).toBe(false);
+  expect(metrics.statusTruncated).toBe(false);
+  expect(metrics.statusRight).toBeLessThanOrEqual(metrics.timeLeft);
 });
