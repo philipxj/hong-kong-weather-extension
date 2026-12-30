@@ -9,7 +9,21 @@ import {
 import { browserApi } from "../shared/browser-api";
 import { hkoPageUrl } from "../shared/hko-links";
 import { createInFlightTaskRunner } from "../shared/in-flight-task";
-import { getImageryUrlsWithCache, getStoredImageryUrls } from "../shared/imagery-cache";
+import {
+  DEFAULT_IMAGERY_CACHE_TTL_MS,
+  getImageryUrlsWithCache,
+  getStoredImageryUrls
+} from "../shared/imagery-cache";
+import { fetchHko } from "../shared/hko-request";
+import {
+  formatSatelliteObservedAt,
+  isSatelliteStale,
+  parseSatelliteMetadata,
+  parseSatelliteObservation,
+  satelliteFilename,
+  satelliteFrameUrls,
+  SATELLITE_METADATA_URL
+} from "../shared/satellite";
 import {
   warningSignalIconAssetPath,
   warningSignalText,
@@ -140,7 +154,10 @@ function hourlyIconCaption(hour: HourlyForecastHour, language: Language): string
 
 /** Live OCF has additional night codes absent from bundled icons. Render a generic
  * night/cloud pictogram for the documented condition, without inventing moon phase. */
-function hourlyWeatherIcon(hour: HourlyForecastHour, language: Language): HTMLElement | SVGSVGElement {
+function hourlyWeatherIcon(
+  hour: HourlyForecastHour,
+  language: Language
+): HTMLElement | SVGSVGElement {
   const path = weatherIconAssetPath(hour.icon);
   if (path) {
     const image = document.createElement("img");
@@ -156,7 +173,9 @@ function hourlyWeatherIcon(hour: HourlyForecastHour, language: Language): HTMLEl
       "aria-hidden": "true",
       class: "hourly-weather-icon"
     });
-    icon.append(createHourlySvg("path", { d: "M19 2a11 11 0 1 0 10 15A10 10 0 0 1 19 2Z", fill: "#edc55c" }));
+    icon.append(
+      createHourlySvg("path", { d: "M19 2a11 11 0 1 0 10 15A10 10 0 0 1 19 2Z", fill: "#edc55c" })
+    );
     icon.append(
       createHourlySvg("path", {
         d: "M4 26a5 5 0 0 1 1-10 8 8 0 0 1 15 2 5 5 0 0 1 0 10H7Z",
@@ -254,7 +273,12 @@ function renderHourlyChart(hours: HourlyForecastHour[], columns: number): SVGSVG
     chart.append(label);
     if (point)
       chart.append(
-        createHourlySvg("circle", { cx: point.x, cy: point.y, r: 3.5, class: "hourly-temperature-dot" })
+        createHourlySvg("circle", {
+          cx: point.x,
+          cy: point.y,
+          r: 3.5,
+          class: "hourly-temperature-dot"
+        })
       );
   }
   return chart;
@@ -295,7 +319,11 @@ function renderHourlyColumn(
   const icon = hourlyWeatherIcon(hour, language);
   const humidity = document.createElement("span");
   humidity.className = "hourly-humidity";
-  const drop = createHourlySvg("svg", { class: "hourly-droplet", viewBox: "0 0 12 16", "aria-hidden": "true" });
+  const drop = createHourlySvg("svg", {
+    class: "hourly-droplet",
+    viewBox: "0 0 12 16",
+    "aria-hidden": "true"
+  });
   drop.append(createHourlySvg("path", { d: "M6 0C4 4 0 8 0 11a6 5 0 0 0 12 0C12 8 8 4 6 0Z" }));
   humidity.append(drop, document.createTextNode(formatHourlyHumidity(hour.humidity)));
   // All visible pieces move inside the same scroll track. Accessible name carries
@@ -551,6 +579,8 @@ const state: PopupState = {
   wind: null
 };
 const runImageryLoad = createInFlightTaskRunner<void>();
+const runSatelliteMetadata = createInFlightTaskRunner<string[]>();
+let satelliteLoadState: "idle" | "loading" | "ready" | "error" = "idle";
 
 const HKO_ROOT = "https://www.hko.gov.hk";
 const RADAR_LIST_URL = `${HKO_ROOT}/wxinfo/radars/temp_json/nradar_img.json`;
@@ -567,7 +597,8 @@ const RADAR_RANGE_IDS_BY_KM: Record<RadarRangeKm, RadarRangeId> = {
   128: "range1",
   64: "range2"
 };
-const IMAGERY_TYPES: ImageryType[] = ["radar", "lightning"];
+/** Satellite is loaded on demand only; it is never part of progressive eager refresh. */
+const EAGER_OTHER_IMAGERY_TYPES: ImageryType[] = ["radar", "lightning"];
 const WEATHER_TITLE_MAX_FONT_SIZE = 40;
 const WEATHER_TITLE_MIN_FONT_SIZE = 24;
 const IMAGERY_STEP_FEEDBACK_MS = 360;
@@ -581,6 +612,9 @@ const IMAGERY: Record<ImageryType, ImageryItem> = {
   },
   lightning: {
     fallbackUrl: `${HKO_ROOT}/en/wxinfo/intersat/misc_images/images/icon_radar_lightn_tc.gif`
+  },
+  satellite: {
+    fallbackUrl: ""
   }
 };
 const COPY: Record<
@@ -596,8 +630,10 @@ const COPY: Record<
     humidity: string;
     imageryExpandHint: string;
     imageryPreviewAction: string;
+    imageryRetry: string;
     lastUpdated: string;
     loadingFailed: string;
+    loadingSatellite: string;
     noWarningSignals: string;
     rainDistrictPrompt: string;
     rainDistrictPromptDismiss: string;
@@ -605,6 +641,8 @@ const COPY: Record<
     imageryTimePrefix: string;
     radarRangeSuffix: string;
     radarSnapshot: string;
+    satelliteAttribution: string;
+    satelliteStale: string;
     settings: string;
     specialWeather: string;
     temperatureUnit: string;
@@ -635,8 +673,10 @@ const COPY: Record<
     humidity: "相對濕度",
     imageryExpandHint: "連按圖像放大",
     imageryPreviewAction: "天氣圖像預覽，按左右方向鍵轉圖，按 Enter 放大或縮小",
+    imageryRetry: "重試",
     lastUpdated: "更新",
     loadingFailed: "未能載入",
+    loadingSatellite: "載入衛星雲圖中...",
     noWarningSignals: "沒有警告信號",
     rainDistrictPrompt: "設定地區以顯示降雨預報 ›",
     rainDistrictPromptDismiss: "不再顯示",
@@ -644,6 +684,8 @@ const COPY: Record<
     imageryTimePrefix: "時間",
     radarRangeSuffix: "公里",
     radarSnapshot: "雷達圖",
+    satelliteAttribution: "香港天文台衛星雲圖 · © 香港特區政府",
+    satelliteStale: "過舊",
     settings: "設定",
     specialWeather: "特別天氣提示",
     temperatureUnit: "度",
@@ -673,8 +715,10 @@ const COPY: Record<
     humidity: "相对湿度",
     imageryExpandHint: "连按图像放大",
     imageryPreviewAction: "天气图像预览，按左右方向键转图，按 Enter 放大或缩小",
+    imageryRetry: "重试",
     lastUpdated: "更新",
     loadingFailed: "未能载入",
+    loadingSatellite: "载入卫星云图中...",
     noWarningSignals: "没有警告信号",
     rainDistrictPrompt: "设置地区以显示降雨预报 ›",
     rainDistrictPromptDismiss: "不再显示",
@@ -682,6 +726,8 @@ const COPY: Record<
     imageryTimePrefix: "时间",
     radarRangeSuffix: "公里",
     radarSnapshot: "雷达图",
+    satelliteAttribution: "香港天文台卫星云图 · © 香港特区政府",
+    satelliteStale: "过期",
     settings: "设定",
     specialWeather: "特别天气提示",
     temperatureUnit: "度",
@@ -712,8 +758,10 @@ const COPY: Record<
     imageryExpandHint: "Double-click image to expand",
     imageryPreviewAction:
       "Weather imagery preview. Press Left or Right Arrow to change image, Enter to expand or collapse.",
+    imageryRetry: "Retry",
     lastUpdated: "Updated",
     loadingFailed: "Unable to load",
+    loadingSatellite: "Loading satellite imagery...",
     noWarningSignals: "No warning signals",
     rainDistrictPrompt: "Choose a district to see rain forecasts ›",
     rainDistrictPromptDismiss: "Don't show again",
@@ -721,6 +769,8 @@ const COPY: Record<
     imageryTimePrefix: "Time",
     radarRangeSuffix: "km",
     radarSnapshot: "Radar snapshot",
+    satelliteAttribution: "HKO satellite imagery · © HKSAR Government",
+    satelliteStale: "Stale",
     settings: "Settings",
     specialWeather: "Special Weather Tips",
     temperatureUnit: "°C",
@@ -773,7 +823,12 @@ const els = {
   forecastList: query<HTMLElement>("#forecast-list"),
   imageryCard: query<HTMLElement>("#imagery-card"),
   imageryCaption: query<HTMLElement>(".imagery-caption"),
+  imageryFallbackMessage: query<HTMLElement>("#imagery-fallback-message"),
+  imageryRetry: query<HTMLButtonElement>("#imagery-retry"),
+  imageryStale: query<HTMLElement>("#imagery-stale"),
+  imageryTabList: query<HTMLElement>(".imagery-tabs"),
   radarRanges: query<HTMLElement>("#radar-ranges"),
+  radarRangesDivider: query<HTMLElement>(".radar-ranges-divider"),
   specialWeatherOpen: query<HTMLButtonElement>("#special-weather-open"),
   typhoonMap: query<HTMLButtonElement>("#typhoon-map"),
   typhoonMapLabel: query<HTMLElement>("#typhoon-map-label"),
@@ -922,14 +977,20 @@ document.addEventListener(
 );
 els.imageryImage.addEventListener("error", () => {
   const type = toImageryType(els.imageryOpen.dataset.imagery);
+  if (type === "satellite") {
+    showImageryFallback(copy().loadingFailed, true);
+    return;
+  }
   const fallbackUrl = IMAGERY[type].fallbackUrl;
   if (els.imageryImage.src !== fallbackUrl) {
     els.imageryImage.src = fallbackUrl;
   } else {
-    els.imageryImage.hidden = true;
-    els.imageryFallback.hidden = false;
-    els.imageryFallback.textContent = copy().loadingFailed;
+    showImageryFallback(copy().loadingFailed, false);
   }
+});
+els.imageryRetry.addEventListener("click", (event) => {
+  event.stopPropagation();
+  void runImageryLoad("satellite-imagery", () => loadSatelliteOnDemand({ force: true }));
 });
 els.imageryTabs.forEach((tab) => {
   tab.addEventListener("click", () => selectSidePanel(toSidePanelType(tab.dataset.panel)));
@@ -1477,7 +1538,7 @@ async function loadImagery(): Promise<void> {
   const currentType = toImageryType(els.imageryOpen.dataset.imagery);
   await loadImageryProgressively({
     currentType,
-    otherTypes: IMAGERY_TYPES.filter((type) => type !== currentType),
+    otherTypes: EAGER_OTHER_IMAGERY_TYPES.filter((type) => type !== currentType),
     hydrateFromStored: hydrateStoredImagery,
     refresh: refreshImagery,
     getCurrentType: () => toImageryType(els.imageryOpen.dataset.imagery),
@@ -1498,6 +1559,7 @@ function selectSidePanel(type: SidePanelType = "radar"): void {
     els.imageryOpen.hidden = true;
     els.imageryCaption.hidden = true;
     els.radarRanges.hidden = true;
+    els.radarRangesDivider.hidden = true;
     els.imageryStepHint.hidden = true;
     hideImageryToast();
     return;
@@ -1507,6 +1569,9 @@ function selectSidePanel(type: SidePanelType = "radar"): void {
   els.imageryOpen.hidden = false;
   els.imageryCaption.hidden = false;
   selectImagery(safeType);
+  if (safeType === "satellite") {
+    void runImageryLoad("satellite-imagery", () => loadSatelliteOnDemand());
+  }
 }
 
 function defaultSidePanelType(): SidePanelType {
@@ -1518,23 +1583,76 @@ function defaultSidePanelType(): SidePanelType {
 function selectImagery(type: ImageryType = "radar"): void {
   const item = IMAGERY[type];
   els.imageryOpen.dataset.imagery = type;
-  const canCropMap = usesSnapshotControls(type) && Boolean(currentImageryUrls(type).length);
+  const canCropMap =
+    usesRadarRanges(type) && usesSnapshotControls(type) && Boolean(currentImageryUrls(type).length);
   els.imageryImage.classList.toggle("imagery-image-crop-map", canCropMap);
   els.imageryImage.classList.toggle("imagery-image-lightning", type === "lightning" && canCropMap);
   const title = imageryTitle(type);
-  const time = imageTime(item.imageUrl);
-  els.imageryTitle.textContent = time ? copy().imageryTimePrefix : title;
-  els.imageryTime.textContent = time;
-  els.imageryFallback.hidden = true;
-  els.imageryImage.hidden = false;
-  els.imageryImage.src = item.imageUrl || item.fallbackUrl;
+  const url = item.imageUrl || item.fallbackUrl;
+  if (type === "satellite" && !url) {
+    els.imageryImage.hidden = true;
+    els.imageryImage.removeAttribute("src");
+    showImageryFallback(
+      satelliteLoadState === "error" ? copy().loadingFailed : copy().loadingSatellite,
+      satelliteLoadState === "error"
+    );
+  } else {
+    hideImageryFallback();
+    els.imageryImage.hidden = false;
+    els.imageryImage.src = url;
+  }
   els.imageryImage.alt = title;
+  renderImageryCaption(type);
   renderImageryStepper(type);
   renderRadarRanges(type);
   renderImageryStepHint(type);
   if (toSidePanelType(els.imageryCard.dataset.panel) === "typhoon") {
     els.radarRanges.hidden = true;
+    els.radarRangesDivider.hidden = true;
     els.imageryStepHint.hidden = true;
+  }
+}
+
+function showImageryFallback(message: string, canRetry: boolean): void {
+  els.imageryFallbackMessage.textContent = message;
+  els.imageryRetry.hidden = !canRetry;
+  els.imageryFallback.hidden = false;
+}
+
+function hideImageryFallback(): void {
+  els.imageryFallback.hidden = true;
+  els.imageryRetry.hidden = true;
+}
+
+function renderImageryCaption(type: ImageryType, language: Language = activeLanguage()): void {
+  const filename = type === "satellite" ? satelliteFilename(IMAGERY.satellite.imageUrl ?? "") : "";
+  const observation = filename ? parseSatelliteObservation(filename) : null;
+  const localized = copy(language);
+  const time =
+    type === "satellite"
+      ? observation
+        ? `${observation.observedAtHkt.slice(8, 10)}:${observation.observedAtHkt.slice(10, 12)}`
+        : "--"
+      : imageTime(IMAGERY[type].imageUrl);
+  els.imageryTitle.textContent = time ? localized.imageryTimePrefix : imageryTitle(type);
+  els.imageryTime.textContent = time;
+  const stale = Boolean(observation && isSatelliteStale(filename, Date.now()));
+  els.imageryStale.hidden = !stale;
+  els.imageryStale.textContent = stale ? localized.satelliteStale : "";
+  if (type === "satellite") {
+    const observedAt = observation ? formatSatelliteObservedAt(filename, language) : "";
+    const caption = [
+      localized.satelliteAttribution,
+      observedAt,
+      stale ? localized.satelliteStale : ""
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    els.imageryCaption.setAttribute("title", caption);
+    els.imageryCaption.setAttribute("aria-label", caption);
+  } else {
+    els.imageryCaption.removeAttribute("title");
+    els.imageryCaption.removeAttribute("aria-label");
   }
 }
 
@@ -1557,10 +1675,12 @@ function collapseImageryExpanded(): void {
 
 function renderRadarRanges(type: ImageryType): void {
   els.radarRanges.replaceChildren();
-  const ranges = IMAGERY[type].ranges ?? [];
+  const ranges = usesRadarRanges(type) ? (IMAGERY[type].ranges ?? []) : [];
   els.radarRanges.style.setProperty("--range-count", String(Math.max(1, ranges.length)));
-  els.radarRanges.hidden = !usesSnapshotControls(type) || !ranges.length;
-  if (!usesSnapshotControls(type)) return;
+  const showRanges = ranges.length > 0;
+  els.radarRanges.hidden = !showRanges;
+  els.radarRangesDivider.hidden = !showRanges;
+  if (!showRanges) return;
 
   for (const range of ranges) {
     const button = document.createElement("button");
@@ -1593,7 +1713,7 @@ function selectImageryRange(type: ImageryType, id: RadarRangeId): void {
   const urls = currentImageryUrls(type);
   IMAGERY[type].selectedIndex = Math.max(0, urls.length - 1);
   IMAGERY[type].imageUrl = urls.at(-1) || IMAGERY[type].fallbackUrl;
-  selectSidePanel(type);
+  selectImagery(type);
 }
 
 function selectImagerySnapshot(type: ImageryType, index: number): void {
@@ -1602,7 +1722,7 @@ function selectImagerySnapshot(type: ImageryType, index: number): void {
   if (!url) return;
   IMAGERY[type].selectedIndex = index;
   IMAGERY[type].imageUrl = url;
-  selectSidePanel(type);
+  selectImagery(type);
 }
 
 function stepImagerySnapshot(direction: -1 | 1): boolean {
@@ -1685,6 +1805,10 @@ function latestImagerySnapshotUrls(
 }
 
 function usesSnapshotControls(type: ImageryType): boolean {
+  return type === "radar" || type === "lightning" || type === "satellite";
+}
+
+function usesRadarRanges(type: ImageryType): boolean {
   return type === "radar" || type === "lightning";
 }
 
@@ -1699,11 +1823,19 @@ async function getRadarRanges(): Promise<ImageryRangeImages[]> {
 }
 
 async function hydrateStoredImagery(type: ImageryType): Promise<void> {
+  if (type === "satellite") {
+    applySatelliteUrls(await getStoredImageryUrls("satellite"));
+    return;
+  }
   const ranges = parseImageryRangePaths(type, await getStoredImageryUrls(type));
   if (ranges.length) applyImageryRanges(type, ranges);
 }
 
 async function refreshImagery(type: ImageryType): Promise<void> {
+  if (type === "satellite") {
+    await loadSatelliteOnDemand();
+    return;
+  }
   applyImageryRanges(type, await getImageryRanges(type));
 }
 
@@ -1716,6 +1848,57 @@ function parseImageryRangePaths(type: ImageryType, ranges: string[]): ImageryRan
   return type === "lightning"
     ? parseLightningRangePaths(rangeEntries)
     : parseRadarRangePaths(rangeEntries);
+}
+
+/** Fetch official HKO true-colour satellite frame URLs through the approved request layer. */
+async function fetchSatelliteFrameUrls(): Promise<string[]> {
+  const script = await fetchHko(SATELLITE_METADATA_URL, {
+    readResponse: (response) => response.text()
+  });
+  return satelliteFrameUrls(parseSatelliteMetadata(script));
+}
+
+async function loadSatelliteOnDemand({ force = false }: { force?: boolean } = {}): Promise<void> {
+  const showSatellite = (): boolean =>
+    toSidePanelType(els.imageryCard.dataset.panel) === "satellite";
+  satelliteLoadState = "loading";
+  if (!force) {
+    await hydrateStoredImagery("satellite").catch(() => undefined);
+    if (showSatellite()) selectImagery("satellite");
+  }
+
+  try {
+    const urls = await runSatelliteMetadata("satellite-metadata", () =>
+      getImageryUrlsWithCache(
+        "satellite",
+        fetchSatelliteFrameUrls,
+        Date.now(),
+        force ? 0 : DEFAULT_IMAGERY_CACHE_TTL_MS
+      )
+    );
+    applySatelliteUrls(urls);
+    satelliteLoadState = "ready";
+  } catch {
+    satelliteLoadState = "error";
+    if (showSatellite()) {
+      showImageryFallback(copy().loadingFailed, true);
+    }
+    return;
+  }
+
+  if (showSatellite()) {
+    // A forced retry must re-request the image even when the URL did not change.
+    if (force) els.imageryImage.removeAttribute("src");
+    selectImagery("satellite");
+  }
+}
+
+function applySatelliteUrls(urls: string[]): void {
+  const item = IMAGERY.satellite;
+  item.ranges = urls.length ? [{ id: "range0", label: "satellite", urls }] : [];
+  item.selectedRangeId = "range0";
+  item.selectedIndex = Math.max(0, urls.length - 1);
+  item.imageUrl = urls.at(-1) ?? "";
 }
 
 function applyImageryRanges(type: ImageryType, ranges: ImageryRangeImages[]): void {
@@ -1925,6 +2108,7 @@ function scheduleNextHongKongTimeTick(): void {
     // Rain timing is relative to now; drop elapsed half hours and runs that have gone stale.
     if (state.data) renderRainNowcastFor(state.data);
     hourlyStrip.tick();
+    renderImageryCaption(toImageryType(els.imageryOpen.dataset.imagery));
     scheduleNextHongKongTimeTick();
   }, millisecondsUntilNextMinute(new Date()));
 }
@@ -1957,6 +2141,13 @@ function applyLanguage(language: Language): void {
   els.typhoonTrackMapRetry.textContent = localized.tropicalCycloneTrackMapRetry;
   els.typhoonTrackMapRetry.setAttribute("aria-label", localized.tropicalCycloneTrackMapRetry);
   renderImageryExpandButton(language);
+  els.imageryRetry.textContent = localized.imageryRetry;
+  els.imageryRetry.setAttribute("aria-label", localized.imageryRetry);
+  if (!els.imageryFallback.hidden) {
+    els.imageryFallbackMessage.textContent =
+      satelliteLoadState === "error" ? localized.loadingFailed : localized.loadingSatellite;
+  }
+  renderImageryCaption(toImageryType(els.imageryOpen.dataset.imagery), language);
   els.rainDistrictPromptOpen.textContent = localized.rainDistrictPrompt;
   els.rainDistrictPromptDismiss.title = localized.rainDistrictPromptDismiss;
   els.rainDistrictPromptDismiss.setAttribute("aria-label", localized.rainDistrictPromptDismiss);
@@ -2043,6 +2234,7 @@ function imageryTitle(type: ImageryType, language: Language = activeLanguage()):
 
 function renderSidePanelTabLabels(language: Language = activeLanguage()): void {
   const cycloneCount = state.data?.tropicalCyclones.length ?? 0;
+  els.imageryTabList.classList.toggle("has-four-tabs", cycloneCount > 0);
   els.imageryTabs.forEach((tab) => {
     const type = toSidePanelType(tab.dataset.panel);
     const fullTitle = sidePanelFullTitle(type, language, cycloneCount);
@@ -2139,6 +2331,7 @@ function dateLocale(language: Language): string {
 }
 
 function toImageryType(value: string | undefined): ImageryType {
+  if (value === "satellite") return value;
   if (value === "lightning") return value;
   return "radar";
 }

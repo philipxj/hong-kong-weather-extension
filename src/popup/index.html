@@ -119,6 +119,15 @@
                 type="button"
                 role="tab"
                 aria-selected="false"
+                data-panel="satellite"
+              >
+                衛星
+              </button>
+              <button
+                class="imagery-tab"
+                type="button"
+                role="tab"
+                aria-selected="false"
                 data-panel="lightning"
               >
                 閃電
@@ -145,7 +154,10 @@
                 <span class="imagery-step-hint-arrow imagery-step-hint-left">‹</span>
                 <span class="imagery-step-hint-arrow imagery-step-hint-right">›</span>
               </div>
-              <span id="imagery-fallback" class="imagery-fallback" hidden>Loading</span>
+              <span id="imagery-fallback" class="imagery-fallback" hidden>
+                <span id="imagery-fallback-message"></span>
+                <button id="imagery-retry" class="imagery-retry" type="button" hidden></button>
+              </span>
             </div>
             <div class="imagery-toolbar">
               <div id="radar-playback" class="radar-playback" hidden>
@@ -176,11 +188,12 @@
                 class="imagery-toolbar-divider radar-playback-divider"
                 aria-hidden="true"
               ></span>
-              <div class="imagery-caption">
+              <div id="imagery-caption" class="imagery-caption">
                 <span id="imagery-title">時間</span>
                 <span id="imagery-time">--</span>
+                <span id="imagery-stale" class="imagery-stale" hidden></span>
               </div>
-              <span class="imagery-toolbar-divider" aria-hidden="true"></span>
+              <span class="imagery-toolbar-divider radar-ranges-divider" aria-hidden="true"></span>
               <div id="radar-ranges" class="radar-ranges" aria-label="Radar range"></div>
             </div>
             <div

@@ -1,7 +1,7 @@
 import { browserApi } from "./browser-api";
 import type { ImageryType } from "./types";
 
-export type CachedImageryType = Extract<ImageryType, "radar" | "lightning">;
+export type CachedImageryType = Extract<ImageryType, "radar" | "lightning" | "satellite">;
 
 export interface CachedImageryUrl {
   fetchedAt: number;

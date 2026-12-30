@@ -1,8 +1,9 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
   DEFAULT_IMAGERY_CACHE_TTL_MS,
   getFreshCachedImageryUrl,
   getFreshCachedImageryUrls,
+  getImageryUrlsWithCache,
   getStoredImageryUrls,
   type ImageryUrlCache
 } from "../src/shared/imagery-cache";
@@ -71,5 +72,47 @@ describe("imagery cache", () => {
     await browserApi.storage.local.set({ imageryUrlCache: {} });
 
     await expect(getStoredImageryUrls("lightning")).resolves.toEqual([]);
+  });
+
+  test("caches and reuses satellite frame URLs within the ttl", async () => {
+    const now = 1_000_000;
+    const urls = [
+      "https://www.hko.gov.hk/wxinfo/intersat/satellite/image/t_colour/202612301337+301337_HK_VIS_NOAA20.png",
+      "https://www.hko.gov.hk/wxinfo/intersat/satellite/image/t_colour/202612301420+301420_HK_VIS_NOAA21.png"
+    ];
+    await browserApi.storage.local.set({ imageryUrlCache: {} });
+    const load = vi.fn(() => Promise.resolve(urls));
+
+    expect(await getImageryUrlsWithCache("satellite", load, now)).toEqual(urls);
+    expect(await getImageryUrlsWithCache("satellite", load, now + 1000)).toEqual(urls);
+    expect(load).toHaveBeenCalledOnce();
+    expect(
+      getFreshCachedImageryUrls(
+        { satellite: { fetchedAt: now, url: urls.at(-1)!, urls } },
+        "satellite",
+        now + 1000
+      )
+    ).toEqual(urls);
+  });
+
+  test("keeps stale cached satellite URLs when a refresh fails", async () => {
+    const now = 1_000_000;
+    const urls = [
+      "https://www.hko.gov.hk/wxinfo/intersat/satellite/image/t_colour/202612301420+301420_HK_VIS_NOAA21.png"
+    ];
+    await browserApi.storage.local.set({
+      imageryUrlCache: {
+        satellite: {
+          fetchedAt: now - DEFAULT_IMAGERY_CACHE_TTL_MS - 1,
+          url: urls[0],
+          urls
+        }
+      }
+    });
+
+    await expect(
+      getImageryUrlsWithCache("satellite", () => Promise.reject(new Error("network down")), now)
+    ).resolves.toEqual(urls);
+    await expect(getStoredImageryUrls("satellite")).resolves.toEqual(urls);
   });
 });

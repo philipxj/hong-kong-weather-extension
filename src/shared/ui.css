@@ -1034,6 +1034,17 @@ html[lang="en"] .legacy-weather-title {
   box-shadow: 0 2px 8px rgba(255, 255, 255, 0.24);
 }
 
+/* Four sub-tabs (including the conditional cyclone tab) fit beside the expand button. */
+.imagery-card:not(.is-expanded) .imagery-tabs.has-four-tabs {
+  gap: 2px;
+}
+
+.imagery-card:not(.is-expanded) .imagery-tabs.has-four-tabs .imagery-tab {
+  min-width: 30px;
+  padding: 0 3px;
+  font-size: 9px;
+}
+
 .imagery-preview {
   position: relative;
   display: block;
@@ -1407,9 +1418,27 @@ html[lang="en"] .imagery-card:not(.is-expanded) .imagery-expand {
   position: absolute;
   inset: 0;
   display: grid;
-  place-items: center;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
   color: #333;
-  font-size: 18px;
+  font-size: 16px;
+}
+
+.imagery-retry {
+  height: 24px;
+  padding: 0 12px;
+  color: #fff;
+  background: rgba(9, 23, 37, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.imagery-retry[hidden] {
+  display: none;
 }
 
 .imagery-caption {
@@ -2167,7 +2196,8 @@ html[lang="en"] .legacy-forecast-date {
 }
 
 .imagery-toolbar .radar-playback[hidden],
-.imagery-toolbar .radar-playback[hidden] + .radar-playback-divider {
+.imagery-toolbar .radar-playback[hidden] + .radar-playback-divider,
+.imagery-toolbar .radar-ranges-divider[hidden] {
   display: none;
 }
 
@@ -2297,14 +2327,37 @@ html[lang="en"] .legacy-forecast-date {
   white-space: nowrap;
 }
 
-.imagery-card[data-panel="lightning"] .imagery-toolbar {
+.imagery-card[data-panel="lightning"] .imagery-toolbar,
+.imagery-card[data-panel="satellite"] .imagery-toolbar {
   right: 13px;
   left: auto;
   width: max-content;
 }
 
-.imagery-card.is-expanded[data-panel="lightning"] .imagery-toolbar {
+.imagery-card.is-expanded[data-panel="lightning"] .imagery-toolbar,
+.imagery-card.is-expanded[data-panel="satellite"] .imagery-toolbar {
   right: 15px;
+}
+
+.imagery-card[data-panel="satellite"] .imagery-toolbar .imagery-caption {
+  width: max-content;
+  grid-auto-flow: column;
+  justify-content: start;
+  gap: 4px;
+}
+
+.imagery-stale {
+  padding: 0 4px;
+  background: rgba(255, 197, 87, 0.92);
+  border-radius: 4px;
+  color: #2b1a00;
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 14px;
+}
+
+.imagery-stale[hidden] {
+  display: none;
 }
 
 /* Keep the original 790px Overview intact; add up to 160px below the daily row.
