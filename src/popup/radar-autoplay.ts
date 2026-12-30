@@ -15,6 +15,7 @@ const imageryImage = document.querySelector<HTMLImageElement>("#imagery-image");
 const imageryPosition = document.querySelector<HTMLElement>("#imagery-position");
 const radarRanges = document.querySelector<HTMLElement>("#radar-ranges");
 const imageryTabs = document.querySelectorAll<HTMLButtonElement>(".imagery-tab");
+const overviewPanel = document.querySelector<HTMLElement>("#content");
 const playback = document.querySelector<HTMLElement>("#radar-playback");
 const playToggle = document.querySelector<HTMLButtonElement>("#radar-play-toggle");
 const playbackSlider = document.querySelector<HTMLInputElement>("#radar-playback-slider");
@@ -38,7 +39,7 @@ if (
   let sliderPointerId: number | undefined;
 
   const isRadarActive = (): boolean =>
-    imageryOpen.dataset.imagery === "radar" && !imageryOpen.hidden;
+    imageryOpen.dataset.imagery === "radar" && !imageryOpen.hidden && !overviewPanel?.hidden;
 
   const currentPosition = () => parseImageryPosition(imageryPosition.textContent ?? "");
 
@@ -304,6 +305,12 @@ if (
     attributes: true,
     attributeFilter: ["data-imagery", "hidden"]
   });
+  if (overviewPanel) {
+    previewObserver.observe(overviewPanel, {
+      attributes: true,
+      attributeFilter: ["hidden"]
+    });
+  }
 
   const positionObserver = new MutationObserver(() => {
     syncControls();
