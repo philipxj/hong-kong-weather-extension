@@ -40,6 +40,15 @@ import {
   shouldNotifyRainNowcast
 } from "./rain-nowcast";
 import {
+  parseWindCsv,
+  selectCurrentWind,
+  windObservationIsCurrent,
+  windSnapshotIsFresh,
+  WIND_URLS,
+  type CurrentWind,
+  type WindSnapshot
+} from "./wind";
+import {
   cacheSliceIsFresh,
   createEmptyWeatherData,
   updateWeatherCache,
@@ -201,8 +210,9 @@ export async function getSettings(): Promise<Settings> {
 }
 
 export async function saveSettings(settings: Partial<Settings>): Promise<void> {
+  const stored = await browserApi.storage.sync.get<Partial<Settings>>(STORAGE_KEYS.settings);
   await browserApi.storage.sync.set({
-    [STORAGE_KEYS.settings]: normalizeSettings(settings)
+    [STORAGE_KEYS.settings]: normalizeSettings({ ...stored[STORAGE_KEYS.settings], ...settings })
   });
 }
 
@@ -437,6 +447,60 @@ export async function refreshHourlyForecast(
       return null;
     }
   });
+}
+
+const runCurrentWindTask = createInFlightTaskRunner<WindSnapshot | null>();
+
+function currentWindSnapshot(
+  snapshot: WindSnapshot | null | undefined,
+  now: number
+): WindSnapshot | null {
+  return snapshot && windObservationIsCurrent(snapshot.observedAt, now) ? snapshot : null;
+}
+
+/**
+ * Independent 10-minute regional wind observation. It never writes to weatherCache,
+ * so a slow or failed CSV cannot make weather, warnings or imagery stale.
+ * The download coalesces per language, while station selection stays per caller.
+ */
+export async function refreshCurrentWind(
+  settings: Settings | null = null,
+  { force = false } = {}
+): Promise<CurrentWind | null> {
+  const activeSettings = settings ?? (await getSettings());
+  const language = activeSettings.language;
+  const key = `currentWind:${language}`;
+  const now = Date.now();
+  const snapshot = await runCurrentWindTask(language, async () => {
+    try {
+      const stored = await browserApi.storage.local.get<WindSnapshot>(key);
+      const cached = stored[key];
+      if (!force && windSnapshotIsFresh(cached, now)) return cached ?? null;
+      const csv = await fetchHko(WIND_URLS[language], {
+        readResponse: (response) => response.text()
+      });
+      const parsed = parseWindCsv(csv, language, Date.now());
+      // Keep the last valid snapshot on a stale, rolled-back or malformed response,
+      // but never present an expired observation as current.
+      if (!parsed || (cached && cached.observedAt > parsed.observedAt)) {
+        return currentWindSnapshot(cached, Date.now());
+      }
+      await browserApi.storage.local.set({ [key]: parsed });
+      return parsed;
+    } catch {
+      try {
+        const stored = await browserApi.storage.local.get<WindSnapshot>(key);
+        return currentWindSnapshot(stored[key], Date.now());
+      } catch {
+        return null;
+      }
+    }
+  });
+  return selectCurrentWind(
+    currentWindSnapshot(snapshot, Date.now()),
+    activeSettings.location,
+    language
+  );
 }
 
 export async function getCachedWeather(): Promise<WeatherData | null> {
